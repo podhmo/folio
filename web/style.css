@@ -180,6 +180,10 @@ article::after {
   display: block;
   height: calc(100% - 55px);
 }
+/* Paint containment clips horizontal overflow. Keep long lines reachable. */
+article:not(.nowrap) .deferred {
+  content-visibility: auto;
+}
 article:focus {
   outline: none;
 }

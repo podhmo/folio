@@ -18,7 +18,7 @@ export function groups(view, docs, all = false) {
   for (const code of view.querySelectorAll("code")) {
     if (range && !range.intersectsNode(code)) continue;
     const row = code.parentNode;
-    const d = docs[row.parentNode.dataset.index],
+    const d = docs[row.closest("section").dataset.index],
       n = +row.dataset.line;
     let s = code.textContent;
     if (range) {

@@ -24,19 +24,38 @@ function rows(d, { Start: start, End: end, Lines }) {
   return frag;
 }
 
+// Group large files as well as deferring offscreen files. Keep all lines in
+// the DOM for browser search, range selection and source-accurate copying.
+function blocks(fragment) {
+  if (fragment.childElementCount <= 256) return fragment;
+  const result = document.createDocumentFragment();
+  while (fragment.firstChild) {
+    const block = node("div");
+    let height = 0;
+    while (fragment.firstChild && block.childElementCount < 128) {
+      const item = fragment.firstChild;
+      height += item.classList.contains("gap") ? 30 : 22.4;
+      block.append(item);
+    }
+    block.style.containIntrinsicHeight = "auto " + height + "px";
+    block.classList.add("deferred");
+    result.append(block);
+  }
+  return result;
+}
+
 export function sectionFor(d, i, rel, deferLayout, read, report) {
   const section = node("section");
   section.dataset.index = i;
   section.append(node("h2", rel));
   section.querySelector("h2").title = d.Path;
-  appendChunks(section, d, 0, read, report);
+  const gaps = appendChunks(section, d, 0, read, report);
   // Keep all source nodes searchable. Estimate offscreen height before wrapping.
   if (deferLayout) {
     const count = d.Chunks.reduce((n, r) => n + r.End - r.Start, 0);
-    const gaps = section.childElementCount - count - 1;
     section.style.containIntrinsicHeight =
       "auto " + (45 + count * 22.4 + gaps * 30) + "px";
-    section.style.contentVisibility = "auto";
+    section.classList.add("deferred");
   }
   return section;
 }
@@ -57,7 +76,7 @@ export function appendChunks(section, d, start, read, report) {
           if (!el.isConnected) return;
           const fragment = rows(d, chunk);
           gap(fragment, chunk.End, end);
-          el.replaceWith(fragment);
+          el.replaceWith(blocks(fragment));
         } catch (error) {
           if (el.isConnected) report(error.message);
           el.disabled = false;
@@ -79,11 +98,16 @@ export function appendChunks(section, d, start, read, report) {
         (d.Partial ? "　続きあり" : ""),
     ),
   );
+  const fragment = document.createDocumentFragment();
   let last = start;
+  let gaps = 0;
   for (const chunk of d.Chunks || []) {
-    gap(section, last, chunk.Start);
-    section.append(rows(d, chunk));
+    if (last < chunk.Start) gaps++;
+    gap(fragment, last, chunk.Start);
+    fragment.append(rows(d, chunk));
     last = chunk.End;
   }
-  if (!d.Partial) gap(section, last, d.Count);
+  if (!d.Partial) gap(fragment, last, d.Count);
+  section.append(blocks(fragment));
+  return gaps + Number(!d.Partial && last < d.Count);
 }

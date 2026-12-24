@@ -343,7 +343,7 @@ function jump(i, target = 0) {
 view.onclick = (e) => {
   const row = e.target.closest(".line");
   if (row && getSelection().isCollapsed)
-    select(+row.parentNode.dataset.index, row);
+    select(+row.closest("section").dataset.index, row);
 };
 view.onscroll = () => {
   if (view.scrollTop === alignedTop) return;
@@ -360,7 +360,7 @@ function match(delta) {
   const mark = marks[activeHit];
   mark.classList.add("active");
   const row = mark.closest(".line");
-  select(+row.parentNode.dataset.index, row);
+  select(+row.closest("section").dataset.index, row);
   align(mark);
   mark.scrollIntoView({ block: "nearest", inline: "nearest" });
   alignedTop = view.scrollTop;

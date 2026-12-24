@@ -174,6 +174,36 @@ def check_selection(page, sample):
                         "### clipboard/b.txt:1\n\n```txt\n後半 🐈\n```")
 
 
+def check_long_file(page, sample):
+    lines = [f"line {i}" for i in range(1, 1601)]
+    lines[4] = "x" * 400
+    (sample / "long.txt").write_text("\n".join(lines))
+    page.reload()
+    expect(page.locator("#settings")).to_be_enabled()
+    with page.expect_response("**/view"):
+        page.click("#refresh")
+    page.fill("#filter", "^long.txt$")
+    expect(page.locator("#list button")).to_have_count(1)
+    expect(page.locator("code")).to_have_count(len(lines))
+    page.keyboard.press("Escape")
+    page.click("#wrap")
+    assert page.evaluate("document.querySelector('#view').scrollWidth > document.querySelector('#view').clientWidth")
+    page.click("#wrap")
+    page.evaluate("""() => {
+        const c = document.querySelectorAll('code');
+        getSelection().setBaseAndExtent(c[126].firstChild,0,c[130].firstChild,8);
+    }""")
+    page.keyboard.press("Control+c")
+    assert page.evaluate("navigator.clipboard.readText()") == "\n".join(lines[126:131])
+    page.fill("#grep", "^line")
+    expect(page.locator("mark")).to_have_count(1599)
+    page.click("#prev")
+    expect(page.locator("#location")).to_have_text("long.txt:1600")
+    expect(page.locator("mark.active")).to_be_in_viewport()
+    page.click("#raw")
+    assert page.evaluate("navigator.clipboard.readText()") == "line 1600"
+
+
 with tempfile.TemporaryDirectory() as tmp, sync_playwright() as pw:
     binary = pathlib.Path(tmp) / "folio"
     record = pathlib.Path(tmp) / "args"
@@ -200,6 +230,7 @@ with tempfile.TemporaryDirectory() as tmp, sync_playwright() as pw:
         page.goto(url)
         check(page, record, sample)
         check_selection(page, sample)
+        check_long_file(page, sample)
         assert not errors, errors
         browser.close()
         print("browser smoke test passed")
