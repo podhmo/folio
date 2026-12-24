@@ -1,3 +1,4 @@
+import { insideGap } from "./expansions.js";
 export const node = (name, text, cls) => {
   const el = document.createElement(name);
   if (text != null) el.textContent = text;
@@ -44,25 +45,44 @@ function blocks(fragment) {
   return result;
 }
 
-export function sectionFor(d, i, rel, deferLayout, read, report) {
+export function sectionFor(d, i, rel, deferLayout, gapsUI) {
   const section = node("section");
   section.dataset.index = i;
   section.append(node("h2", rel));
   section.querySelector("h2").title = d.Path;
-  const gaps = appendChunks(section, d, 0, read, report);
+  const { gaps, restored } = appendChunks(section, d, 0, gapsUI);
   // Keep all source nodes searchable. Estimate offscreen height before wrapping.
   if (deferLayout) {
     const count = d.Chunks.reduce((n, r) => n + r.End - r.Start, 0);
     section.style.containIntrinsicHeight =
-      "auto " + (45 + count * 22.4 + gaps * 30) + "px";
+      "auto " + (45 + (count + restored) * 22.4 + gaps * 30) + "px";
     section.classList.add("deferred");
   }
   return section;
 }
 
-export function appendChunks(section, d, start, read, report) {
+export function appendChunks(
+  section,
+  d,
+  start,
+  { saved, remember, read, report },
+) {
+  const expanded = saved.forDocument(d);
+  let gaps = 0,
+    restored = 0;
   function gap(parent, start, end) {
     if (end <= start) return;
+    for (const piece of insideGap(expanded, start, end)) {
+      buttonForGap(parent, start, piece.Start);
+      parent.append(rows(d, piece));
+      restored += piece.End - piece.Start;
+      start = piece.End;
+    }
+    buttonForGap(parent, start, end);
+  }
+  function buttonForGap(parent, start, end) {
+    if (end <= start) return;
+    gaps++;
     const count = Math.min(2000, end - start);
     const el = button(
       "＋　" +
@@ -74,8 +94,9 @@ export function appendChunks(section, d, start, read, report) {
         try {
           const chunk = await read(d, start, start + count);
           if (!el.isConnected) return;
+          remember(d, chunk);
           const fragment = rows(d, chunk);
-          gap(fragment, chunk.End, end);
+          buttonForGap(fragment, chunk.End, end);
           el.replaceWith(blocks(fragment));
         } catch (error) {
           if (el.isConnected) report(error.message);
@@ -84,6 +105,8 @@ export function appendChunks(section, d, start, read, report) {
       },
       "gap",
     );
+    el.dataset.start = start;
+    el.dataset.end = end;
     parent.append(el);
   }
 
@@ -100,14 +123,13 @@ export function appendChunks(section, d, start, read, report) {
   );
   const fragment = document.createDocumentFragment();
   let last = start;
-  let gaps = 0;
+
   for (const chunk of d.Chunks || []) {
-    if (last < chunk.Start) gaps++;
     gap(fragment, last, chunk.Start);
     fragment.append(rows(d, chunk));
     last = chunk.End;
   }
   if (!d.Partial) gap(fragment, last, d.Count);
   section.append(blocks(fragment));
-  return gaps + Number(!d.Partial && last < d.Count);
+  return { gaps, restored };
 }

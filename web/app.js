@@ -1,3 +1,6 @@
+import { capture, restore } from "./position.js";
+import { Expansions } from "./expansions.js";
+import { loadPages } from "./pages.js";
 import { post } from "./api.js";
 import { groups, format } from "./selection.js";
 import { appendChunks, button, node, sectionFor } from "./reader.js";
@@ -123,6 +126,10 @@ function breadcrumbs(r) {
 $("dirs").onchange = (e) => {
   if (e.target.value) navigate((cwd ? cwd + "/" : "") + e.target.value);
 };
+// Remember how far the user explicitly read, even through an empty result.
+let pageDepth = 1,
+  loadedPages = 0,
+  pageScope;
 let nextQuery,
   checked = 0,
   warnings = [],
@@ -155,7 +162,18 @@ function update(delay = 0, refresh = false, continuation = null) {
     $("notice").hidden = true;
     $("count").textContent = "読込中…";
     try {
-      const r = await post("/view", query, controller.signal);
+      const scope = JSON.stringify([
+        query.Cwd,
+        query.Batch,
+        query.Rows,
+        query.FileMiB,
+      ]);
+      const depth = continuation || scope !== pageScope ? 1 : pageDepth;
+      const {
+        result: r,
+        next,
+        pages,
+      } = await loadPages(query, depth, controller.signal);
       if (id !== generation) return;
       initial = r.Initial;
       displayedExploration = query.Exploration;
@@ -174,16 +192,11 @@ function update(delay = 0, refresh = false, continuation = null) {
       }
       checked += r.Checked;
       warnings = warnings.concat(r.Warnings || []);
-      nextQuery =
-        r.Next || r.Resume
-          ? {
-              ...query,
-              Offset: r.Next,
-              Resume: r.Resume,
-              Generation: r.Generation,
-              Refresh: false,
-            }
-          : null;
+      if (pageScope !== scope) pageDepth = 1;
+      pageScope = scope;
+      loadedPages = continuation ? loadedPages + 1 : pages;
+      pageDepth = Math.max(pageDepth, loadedPages);
+      nextQuery = next;
       $("more").hidden = !nextQuery;
       if (r.Resume) r.Docs.at(-1).Partial = true;
       render(r.Docs, continuation);
@@ -227,8 +240,7 @@ for (const id of ["regex", "exact", "reverse", "wrap"]) {
   $(id).onclick = () => {
     $(id).ariaPressed = String(!pressed(id));
     if (id === "wrap") {
-      view.classList.toggle("nowrap", !pressed(id));
-      jump(current, line);
+      reflow(() => view.classList.toggle("nowrap", !pressed(id)));
       return;
     }
     if (id === "reverse") $("reverse").textContent = pressed(id) ? "↓" : "↑";
@@ -237,7 +249,9 @@ for (const id of ["regex", "exact", "reverse", "wrap"]) {
 }
 $("toggle").onclick = () => {
   const side = document.querySelector("aside");
-  side.hidden = !side.hidden;
+  reflow(() => {
+    side.hidden = !side.hidden;
+  });
 };
 $("refresh").onclick = () => update(0, true);
 
@@ -252,6 +266,28 @@ function read(d, start, end) {
     Exploration: displayedExploration,
   });
 }
+const saved = new Expansions();
+const gapsUI = {
+  saved,
+  read,
+  report: show,
+  remember(doc, chunk) {
+    saved.remember(doc, chunk);
+    $("collapse").hidden = false;
+  },
+};
+$("collapse").onclick = () => {
+  saved.clear();
+  $("collapse").hidden = true;
+  update();
+};
+function reflow(change) {
+  const anchor = capture(view, docs);
+  change();
+  restore(view, docs, sections, anchor);
+  syncViewport();
+}
+
 function render(next, continuation) {
   const append = continuation && docs.length > 0;
   if (continuation?.Resume) {
@@ -260,9 +296,10 @@ function render(next, continuation) {
     if (!prev || prev.Path !== part.Path || prev.Version !== part.Version)
       throw Error("表示中のファイルと一致しません。再読み込みしてください");
     part.Hits += prev.Hits;
-    appendChunks(sections.at(-1), part, continuation.Resume.Line, read, show);
+    appendChunks(sections.at(-1), part, continuation.Resume.Line, gapsUI);
     docs[docs.length - 1] = part;
   }
+  const anchor = append ? null : capture(view, docs);
   lastPath = docs[current]?.Path ?? lastPath;
   const oldLine = line;
   if (!append) {
@@ -281,10 +318,11 @@ function render(next, continuation) {
     const entry = button(rel, () => jump(i));
     entry.title = d.Path;
     list.append(entry);
-    const section = sectionFor(d, i, rel, deferLayout, read, show);
+    const section = sectionFor(d, i, rel, deferLayout, gapsUI);
     sections.push(section);
     view.append(section);
   }
+  $("collapse").hidden = !saved.size;
   marks = [...view.querySelectorAll("mark")];
   if (append) return;
   view.scrollLeft = 0;
@@ -294,7 +332,11 @@ function render(next, continuation) {
     $("location").textContent = "";
     return;
   }
-  jump(Math.max(0, idx), idx < 0 ? 0 : oldLine);
+  if (restore(view, docs, sections, anchor)) {
+    const i = idx < 0 ? docs.findIndex((d) => d.Path === anchor.path) : idx;
+    select(i, nearestRow(sections[i], idx < 0 ? anchor.line : oldLine));
+    syncViewport();
+  } else jump(Math.max(0, idx), idx < 0 ? 0 : oldLine);
 }
 let viewport = 0;
 function follow(i) {
@@ -322,9 +364,11 @@ function align(el) {
   view.scrollTop +=
     el.getBoundingClientRect().top - view.getBoundingClientRect().top - 44;
 }
-function jump(i, target = 0) {
-  const section = sections[i];
-  if (!section) return;
+function nearestRow(section, target) {
+  if (target) {
+    const exact = section.querySelector('[data-line="' + target + '"]');
+    if (exact) return exact;
+  }
   let row = section.querySelector(".line");
   if (target) {
     for (const candidate of section.querySelectorAll(".line")) {
@@ -335,6 +379,12 @@ function jump(i, target = 0) {
         row = candidate;
     }
   }
+  return row;
+}
+function jump(i, target = 0) {
+  const section = sections[i];
+  if (!section) return;
+  const row = nearestRow(section, target);
   select(i, row);
   if (target && row) align(row);
   else view.scrollTop = section.offsetTop;
@@ -345,12 +395,14 @@ view.onclick = (e) => {
   if (row && getSelection().isCollapsed)
     select(+row.closest("section").dataset.index, row);
 };
-view.onscroll = () => {
-  if (view.scrollTop === alignedTop) return;
-  alignedTop = -1;
+function syncViewport() {
+  alignedTop = view.scrollTop;
   const i = sections.findLastIndex((s) => s.offsetTop <= view.scrollTop + 1);
   if (i < 0) return;
   if (i !== viewport) follow(i);
+}
+view.onscroll = () => {
+  if (view.scrollTop !== alignedTop) syncViewport();
 };
 function match(delta) {
   if (!marks.length) return;

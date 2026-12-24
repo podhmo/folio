@@ -133,6 +133,94 @@ def check(page, record, sample):
     expect(page.locator("#location")).to_have_text(before)
 
 
+def check_restoration(page, sample):
+    """Restore pages by repeating the new query, and pin only explicit gap clicks."""
+    folder = sample / "restore"
+    folder.mkdir()
+    original = "hit first\nprivate middle\nreplacement\ncontext\nhit last\n"
+    for name in ["a.txt", "b.txt", "c.txt"]:
+        (folder / name).write_text(original)
+    page.reload()
+    expect(page.locator("#settings")).to_be_enabled()
+
+    def update(action):
+        with page.expect_response("**/view"):
+            action()
+        expect(page.locator("#count")).to_contain_text("候補")
+
+    def fill(name, value):
+        update(lambda: page.fill("#" + name, value))
+
+    def limits(files, rows):
+        page.click("#settings")
+        page.fill("#batch", str(files))
+        page.fill("#rows", str(rows))
+        update(lambda: page.click("#applyExplore"))
+
+    def numbers(i):
+        return page.locator("section").nth(i).locator(".line").evaluate_all(
+            "els=>els.map(e=>+e.dataset.line)"
+        )
+
+    update(lambda: page.click("#refresh"))
+    update(lambda: page.select_option("#dirs", "restore"))
+    fill("both", "0")
+    fill("grep", "^hit")
+    limits(1, 30000)
+    expect(page.locator("section")).to_have_count(1)
+    update(lambda: page.click("#more"))
+    expect(page.locator("section")).to_have_count(2)
+    page.locator(".gap").nth(1).click()
+    expect(page.locator("#collapse")).to_be_visible()
+    assert numbers(1) == [1, 2, 3, 4, 5]
+    page.locator("section").nth(1).locator('[data-line="3"]').click()
+    fill("after", "1")
+    assert numbers(0) == [1, 2, 5]
+    assert numbers(1) == [1, 2, 3, 4, 5]
+    expect(page.locator("#location")).to_have_text("restore/b.txt:3")
+    fill("after", "0")
+    fill("grep", "^hit|^replacement")
+    assert numbers(0) == [1, 3, 5]
+    assert numbers(1) == [1, 2, 3, 4, 5]
+    expect(page.locator("mark")).to_have_count(6)
+    expect(page.locator("#hits")).to_have_text("6 件")
+    fill("filter", "nothing")
+    expect(page.locator("section")).to_have_count(0)
+    fill("filter", "")
+    expect(page.locator("section")).to_have_count(2)
+    assert numbers(1) == [1, 2, 3, 4, 5]
+    update(lambda: page.click("#reverse"))
+    expect(page.locator("#list button").first).to_have_text("c.txt")
+    expect(page.locator("#location")).to_have_text("restore/b.txt:3")
+    assert numbers(1) == [1, 2, 3, 4, 5]
+    update(lambda: page.click("#refresh"))
+    assert numbers(1) == [1, 2, 3, 4, 5]
+    # Same byte length and same path, but a different revision.
+    (folder / "b.txt").write_text(original.replace("private", "updated"))
+    update(lambda: page.click("#refresh"))
+    assert numbers(1) == [1, 3, 5]
+    expect(page.locator("#collapse")).to_be_hidden()
+    update(lambda: page.click("#more"))
+    expect(page.locator("section")).to_have_count(3)
+    expect(page.locator("#more")).to_be_hidden()
+    fill("filter", "^b.txt$")
+    fill("grep", "^hit")
+    limits(1, 1)
+    assert numbers(0) == [1]
+    update(lambda: page.click("#more"))
+    assert numbers(0) == [1, 5]
+    update(lambda: page.click("#refresh"))
+    assert numbers(0) == [1, 5]
+    expect(page.locator("h2")).to_have_count(1)
+    expect(page.locator("h2")).to_contain_text("2 件")
+    page.click(".gap")
+    expect(page.locator("code")).to_have_count(5)
+    expect(page.locator("code").nth(1)).to_have_text("updated middle")
+    update(lambda: page.click("#collapse"))
+    assert numbers(0) == [1, 5]
+    expect(page.locator("#collapse")).to_be_hidden()
+
+
 def check_selection(page, sample):
     """A real backwards mouse drag across two files, including an empty line."""
     folder = sample / "clipboard"
@@ -229,6 +317,7 @@ with tempfile.TemporaryDirectory() as tmp, sync_playwright() as pw:
         page.on("pageerror", lambda err: errors.append(err))
         page.goto(url)
         check(page, record, sample)
+        check_restoration(page, sample)
         check_selection(page, sample)
         check_long_file(page, sample)
         assert not errors, errors
