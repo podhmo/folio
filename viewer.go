@@ -19,7 +19,14 @@ const (
 	lineLimit    = 30000
 )
 
+type resume struct {
+	Path, Version string
+	search.Position
+}
+
 type query struct {
+	Resume                        *resume
+	Rows                          int
 	Offset, Batch, FileMiB        int
 	Generation                    uint64
 	Exploration                   *exploration
@@ -28,6 +35,7 @@ type query struct {
 	Reverse, Regex, Case, Refresh bool
 }
 type result struct {
+	Resume               *resume
 	Next                 int
 	Generation           uint64
 	Initial              *exploration
@@ -103,11 +111,17 @@ func (c *catalog) view(ctx context.Context, q query) (result, error) {
 	if q.Batch < 1 || q.Batch > 1000 || q.FileMiB < 1 || q.FileMiB > 4 {
 		return r, fmt.Errorf("表示件数は 1〜1000、単体上限は 1〜4 MiB")
 	}
-	if q.Offset != 0 && q.Generation != idx.generation {
+	if q.Rows == 0 {
+		q.Rows = lineLimit
+	}
+	if q.Rows < 1 || q.Rows > lineLimit {
+		return r, fmt.Errorf("表示行数は 1〜%d", lineLimit)
+	}
+	if (q.Offset != 0 || q.Resume != nil) && q.Generation != idx.generation {
 		return r, fmt.Errorf("索引が変更されました。再読み込みしてください")
 	}
 	r.Generation = idx.generation
-	if q.Offset == 0 {
+	if q.Offset == 0 && q.Resume == nil {
 		r.Warnings = slices.Clone(idx.warnings)
 	}
 	files, dirs := filter(idx.files, q)
@@ -116,6 +130,9 @@ func (c *catalog) view(ctx context.Context, q query) (result, error) {
 	if q.Offset < 0 || q.Offset > len(files) {
 		return r, fmt.Errorf("続行位置が範囲外です")
 	}
+	if cur := q.Resume; cur != nil && (re == nil || q.Offset >= len(files) || files[q.Offset].Path != cur.Path) {
+		return r, fmt.Errorf("続行するファイルが変わりました。再読み込みしてください")
+	}
 	fileLimit := int64(q.FileMiB) << 20
 	scanned, size, lines := 0, 0, 0
 	for i := q.Offset; i < len(files); i++ {
@@ -123,12 +140,16 @@ func (c *catalog) view(ctx context.Context, q query) (result, error) {
 			return r, err
 		}
 		f := files[i]
+		var cur *resume
+		if i == q.Offset {
+			cur = q.Resume
+		}
 		if len(r.Docs) >= q.Batch {
 			r.Limit = fmt.Sprintf("表示 %d ファイル", q.Batch)
 			r.Next = i
 			break
 		}
-		if f.Size > fileLimit {
+		if f.Size > fileLimit && cur == nil {
 			r.Warnings = append(r.Warnings, fmt.Sprintf("%s: %d MiB 超", f.Path, q.FileMiB))
 			continue
 		}
@@ -139,37 +160,41 @@ func (c *catalog) view(ctx context.Context, q query) (result, error) {
 		}
 		data, err := c.read(f.Path, fileLimit)
 		scanned += len(data)
+		if cur != nil && err != nil {
+			return r, fmt.Errorf("続行できません。再読み込みしてください: %w", err)
+		}
 		if err != nil {
 			r.Warnings = append(r.Warnings, f.Path+": "+err.Error())
 			continue
 		}
 
 		src := search.Parse(data)
-		var hits []search.Match
-		ranges := []search.LineRange{{Start: 0, End: min(lineLimit, len(src.Lines))}}
+		page := search.Page{Ranges: []search.LineRange{{Start: 0, End: min(q.Rows, len(src.Lines))}}}
 		if re != nil {
-			hits = c.cache.Matches(src, re)
-			if len(hits) == 0 {
+			var pos search.Position
+			if cur != nil {
+				if cur.Version != src.Version {
+					return r, fmt.Errorf("原文が更新されました。再読み込みしてください")
+				}
+				pos = cur.Position
+				if pos.Line <= 0 || pos.Line >= len(src.Lines) || pos.CarryEnd < 0 || pos.CarryEnd > len(src.Lines) {
+					return r, fmt.Errorf("続行位置が範囲外です")
+				}
+			}
+			hits := c.cache.MatchesFrom(src, re, pos.Line)
+			if len(hits) == 0 && cur == nil {
 				r.Checked++
 				continue
 			}
-			if len(hits) > search.MaxHits {
-				r.Warnings = append(r.Warnings, f.Path+": 50000 一致超")
-				continue
-			}
-			ranges = search.Ranges(len(src.Lines), hits, q.Before, q.After)
+			page = search.Project(len(src.Lines), hits, pos, q.Before, q.After, q.Rows, search.MaxHits)
 		}
-		d := src.Excerpt(f.Path, ranges, hits)
+		d := src.Excerpt(f.Path, page.Ranges, page.Matches)
 		n, b := d.Size()
-		if n > lineLimit {
-			r.Warnings = append(r.Warnings, f.Path+": 検索結果が 30000 行超。前後行を減らしてください")
-			continue
-		}
 		switch {
 		case size+b > displayLimit && len(r.Docs) > 0:
 			r.Limit = "表示 4 MiB"
-		case lines+n > lineLimit:
-			r.Limit = "表示 30000 行"
+		case lines+n > q.Rows:
+			r.Limit = fmt.Sprintf("表示 %d 行", q.Rows)
 		case r.Hits+d.Hits > search.MaxHits:
 			r.Limit = "表示 50000 一致"
 		}
@@ -177,11 +202,20 @@ func (c *catalog) view(ctx context.Context, q query) (result, error) {
 			r.Next = i
 			break
 		}
-		r.Checked++
 		r.Hits += d.Hits
 		size += b
 		lines += n
 		r.Docs = append(r.Docs, d)
+		if page.DenseLine {
+			r.Warnings = append(r.Warnings, fmt.Sprintf("%s:%d 同じ行の強調と件数は先頭 %d 一致まで", f.Path, page.Matches[0].Line+1, search.MaxHits))
+		}
+		if page.Next != nil {
+			r.Resume = &resume{Path: f.Path, Version: src.Version, Position: *page.Next}
+			r.Limit = fmt.Sprintf("%s の %d 行目まで", f.Path, page.Next.Line)
+			r.Next = i
+			break
+		}
+		r.Checked++
 	}
 	return r, nil
 }

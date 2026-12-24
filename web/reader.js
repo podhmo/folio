@@ -25,6 +25,23 @@ function rows(d, { Start: start, End: end, Lines }) {
 }
 
 export function sectionFor(d, i, rel, deferLayout, read, report) {
+  const section = node("section");
+  section.dataset.index = i;
+  section.append(node("h2", rel));
+  section.querySelector("h2").title = d.Path;
+  appendChunks(section, d, 0, read, report);
+  // Keep all source nodes searchable. Estimate offscreen height before wrapping.
+  if (deferLayout) {
+    const count = d.Chunks.reduce((n, r) => n + r.End - r.Start, 0);
+    const gaps = section.childElementCount - count - 1;
+    section.style.containIntrinsicHeight =
+      "auto " + (45 + count * 22.4 + gaps * 30) + "px";
+    section.style.contentVisibility = "auto";
+  }
+  return section;
+}
+
+export function appendChunks(section, d, start, read, report) {
   function gap(parent, start, end) {
     if (end <= start) return;
     const count = Math.min(2000, end - start);
@@ -50,29 +67,23 @@ export function sectionFor(d, i, rel, deferLayout, read, report) {
     );
     parent.append(el);
   }
-  const section = node("section");
-  section.dataset.index = i;
-  const title = node("h2", rel);
+
+  const title = section.querySelector("h2");
+  title.querySelector("span")?.remove();
   title.prepend(
-    node("span", d.Count + " 行" + (d.Hits ? "　" + d.Hits + " 件" : "")),
+    node(
+      "span",
+      d.Count +
+        " 行" +
+        (d.Hits ? "　" + d.Hits + " 件" : "") +
+        (d.Partial ? "　続きあり" : ""),
+    ),
   );
-  title.title = d.Path;
-  section.append(title);
-  let last = 0;
-  for (const chunk of d.Chunks) {
-    const { Start, End } = chunk;
-    gap(section, last, Start);
+  let last = start;
+  for (const chunk of d.Chunks || []) {
+    gap(section, last, chunk.Start);
     section.append(rows(d, chunk));
-    last = End;
+    last = chunk.End;
   }
-  gap(section, last, d.Count);
-  // Keep all source nodes searchable. Estimate offscreen height before wrapping.
-  if (deferLayout) {
-    const count = d.Chunks.reduce((n, r) => n + r.End - r.Start, 0);
-    const gaps = section.childElementCount - count - 1;
-    section.style.containIntrinsicHeight =
-      "auto " + (45 + count * 22.4 + gaps * 30) + "px";
-    section.style.contentVisibility = "auto";
-  }
-  return section;
+  if (!d.Partial) gap(section, last, d.Count);
 }

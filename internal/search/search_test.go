@@ -33,7 +33,7 @@ func TestReuse(t *testing.T) {
 	s := Parse([]byte("a\nx\nb"))
 	re := regexp.MustCompile("x")
 	hits := cache.Matches(s, re)
-	if &cache.Matches(s, re)[0] != &hits[0] {
+	if &cache.Matches(s, re)[0] != &hits[0] || &cache.MatchesFrom(s, re, 1)[0] != &hits[0] || len(cache.MatchesFrom(s, re, 2)) != 0 {
 		t.Fatal("repeated search")
 	}
 	if len(cache.Matches(Parse([]byte("a\ny\nb")), re)) != 0 || cache.Matches(s, regexp.MustCompile("b"))[0].Line != 2 {

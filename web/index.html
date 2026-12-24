@@ -119,10 +119,15 @@
             >オフにすると、通常は無視されるファイルも探索します。上の除外は有効です。</small
           >
         </div>
+        <b>1 回の読み込み上限</b>
         <div class="bar">
           <label
-            >1 回の表示件数
+            >ファイル数
             <input id="batch" type="number" required min="1" max="1000"
+          /></label>
+          <label
+            >表示行数
+            <input id="rows" type="number" required min="1" max="30000"
           /></label>
           <label
             >単体上限

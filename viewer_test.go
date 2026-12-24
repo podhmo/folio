@@ -100,3 +100,62 @@ func TestLongFile(t *testing.T) {
 		t.Fatal("full text preview")
 	}
 }
+
+func TestResumeWithinFile(t *testing.T) {
+	root := t.TempDir()
+	write(t, root, "a", strings.Repeat("xx\n", 30005))
+	write(t, root, "b", "x")
+	c := openCatalog(t, root)
+	q := query{Grep: "x", Before: 3, After: 3}
+	r := runView(t, c, q)
+	if r.Next != 0 || r.Resume == nil || r.Resume.Line != 25000 || r.Checked != 0 || r.Hits != 50000 {
+		t.Fatal(r.Next, r.Resume, r.Hits)
+	}
+	q.Generation = r.Generation
+	q.Resume = r.Resume
+	next := runView(t, c, q)
+	if next.Docs[0].Chunks[0].Start != 25000 || next.Checked != 2 || next.Resume != nil || next.Docs[1].Path != "b" || next.Hits != 10011 {
+		t.Fatal(next.Resume, next.Hits)
+	}
+	write(t, root, "a", strings.Repeat("yy\n", 30005))
+	if _, err := c.view(t.Context(), q); err == nil {
+		t.Fatal("mixed revisions")
+	}
+	runView(t, c, query{Refresh: true})
+	if _, err := c.view(t.Context(), q); err == nil {
+		t.Fatal("mixed generations at offset zero")
+	}
+}
+
+func TestResumeContext(t *testing.T) {
+	root := t.TempDir()
+	write(t, root, "a", strings.Repeat("context\n", 31000)+"needle\nlast")
+	c := openCatalog(t, root)
+	q := query{Grep: "needle", Before: 31000, After: 1}
+	r := runView(t, c, q)
+	if r.Resume == nil || r.Resume.Line != 30000 || r.Hits != 0 {
+		t.Fatal(r.Resume, r.Hits)
+	}
+	q.Resume = r.Resume
+	q.Generation = r.Generation
+	next := runView(t, c, q)
+	if next.Resume != nil || next.Hits != 1 || next.Docs[0].Chunks[0].Start != 30000 || next.Docs[0].Chunks[0].End != 31002 {
+		t.Fatal(next.Resume, next.Hits)
+	}
+}
+
+func TestDenseLine(t *testing.T) {
+	root := t.TempDir()
+	write(t, root, "a", strings.Repeat("x", 50001)+"\nx")
+	c := openCatalog(t, root)
+	q := query{Grep: "x"}
+	r := runView(t, c, q)
+	if r.Resume == nil || r.Resume.Line != 1 || r.Hits != 50000 || len(r.Warnings) != 1 || len(r.Docs[0].Chunks[0].Lines[0]) != 50001 {
+		t.Fatal(r.Resume, r.Hits)
+	}
+	q.Resume = r.Resume
+	q.Generation = r.Generation
+	if next := runView(t, c, q); next.Hits != 1 || next.Resume != nil {
+		t.Fatal(next.Hits)
+	}
+}

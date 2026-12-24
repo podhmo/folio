@@ -1,6 +1,6 @@
 import { post } from "./api.js";
 import { groups, format } from "./selection.js";
-import { button, node, sectionFor } from "./reader.js";
+import { appendChunks, button, node, sectionFor } from "./reader.js";
 const $ = (id) => document.getElementById(id);
 const view = $("view"),
   list = $("list");
@@ -44,8 +44,14 @@ grep の .* は正規表現、Aa は大文字小文字の区別です。`);
 let initial,
   exploration = null,
   displayedExploration = null;
-function loadOptions(options, pageSize = batch, maxFile = fileMiB) {
+function loadOptions(
+  options,
+  pageSize = batch,
+  maxFile = fileMiB,
+  rows = rowLimit,
+) {
   $("batch").value = pageSize;
+  $("rows").value = rows;
   $("fileMiB").value = maxFile;
   $("exclude").value = (options.Exclude || []).join("\n");
   $("exclude").setCustomValidity("");
@@ -55,7 +61,7 @@ $("settings").onclick = () => {
   loadOptions(exploration || initial || {});
   $("explore").showModal();
 };
-$("resetExplore").onclick = () => loadOptions(initial || {}, 200, 1);
+$("resetExplore").onclick = () => loadOptions(initial || {}, 200, 1, 30000);
 $("cancelExplore").onclick = () => $("explore").close();
 $("exclude").oninput = () => $("exclude").setCustomValidity("");
 $("exploreForm").onsubmit = (event) => {
@@ -77,7 +83,11 @@ $("exploreForm").onsubmit = (event) => {
   $("explore").close();
   const prev = exploration || initial || { NoIgnore: false };
   const noIgnore = !$("respectIgnore").checked;
-  const resize = batch !== +$("batch").value || fileMiB !== +$("fileMiB").value;
+  const resize =
+    rowLimit !== +$("rows").value ||
+    batch !== +$("batch").value ||
+    fileMiB !== +$("fileMiB").value;
+  rowLimit = +$("rows").value;
   batch = +$("batch").value;
   fileMiB = +$("fileMiB").value;
   if (
@@ -116,6 +126,7 @@ $("dirs").onchange = (e) => {
 let nextQuery,
   checked = 0,
   warnings = [],
+  rowLimit = 30000,
   batch = 200,
   fileMiB = 1;
 function update(delay = 0, refresh = false, continuation = null) {
@@ -127,6 +138,7 @@ function update(delay = 0, refresh = false, continuation = null) {
     controller = new AbortController();
     const query = continuation || {
       Batch: batch,
+      Rows: rowLimit,
       FileMiB: fileMiB,
       Cwd: cwd,
       Filter: $("filter").value,
@@ -162,11 +174,19 @@ function update(delay = 0, refresh = false, continuation = null) {
       }
       checked += r.Checked;
       warnings = warnings.concat(r.Warnings || []);
-      nextQuery = r.Next
-        ? { ...query, Offset: r.Next, Generation: r.Generation, Refresh: false }
-        : null;
+      nextQuery =
+        r.Next || r.Resume
+          ? {
+              ...query,
+              Offset: r.Next,
+              Resume: r.Resume,
+              Generation: r.Generation,
+              Refresh: false,
+            }
+          : null;
       $("more").hidden = !nextQuery;
-      render(r.Docs, Boolean(continuation));
+      if (r.Resume) r.Docs.at(-1).Partial = true;
+      render(r.Docs, continuation);
       $("count").textContent = docs.length + " 表示 / " + r.Total + " 候補";
       $("hits").textContent = marks.length + " 件";
       $("warnings").hidden = !warnings.length;
@@ -181,9 +201,10 @@ function update(delay = 0, refresh = false, continuation = null) {
           " / " +
           r.Total +
           "　未検索 " +
-          (r.Next ? r.Total - r.Next : 0) +
+          (nextQuery ? r.Total - r.Next - (r.Resume ? 1 : 0) : 0) +
           "　スキップ " +
-          ((r.Next || r.Total) - checked);
+          ((nextQuery ? r.Next : r.Total) - checked) +
+          (r.Resume ? "　読込途中 1" : "");
       }
     } catch (err) {
       if (id !== generation) return;
@@ -231,8 +252,17 @@ function read(d, start, end) {
     Exploration: displayedExploration,
   });
 }
-function render(next, append) {
-  append = append && docs.length > 0;
+function render(next, continuation) {
+  const append = continuation && docs.length > 0;
+  if (continuation?.Resume) {
+    const part = next.shift();
+    const prev = docs.at(-1);
+    if (!prev || prev.Path !== part.Path || prev.Version !== part.Version)
+      throw Error("表示中のファイルと一致しません。再読み込みしてください");
+    part.Hits += prev.Hits;
+    appendChunks(sections.at(-1), part, continuation.Resume.Line, read, show);
+    docs[docs.length - 1] = part;
+  }
   lastPath = docs[current]?.Path ?? lastPath;
   const oldLine = line;
   if (!append) {

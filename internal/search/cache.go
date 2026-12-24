@@ -3,6 +3,7 @@ package search
 import (
 	"container/list"
 	"regexp"
+	"sort"
 	"sync"
 )
 
@@ -14,15 +15,35 @@ type Cache struct {
 	byKey  map[key]*list.Element
 	hits   int
 }
-type key struct{ version, pattern string }
+type key struct {
+	version, pattern string
+	start            int
+}
 type entry struct {
 	k       key
 	matches []Match
 }
 
 func (c *Cache) Matches(src Source, re *regexp.Regexp) []Match {
-	k := key{src.Version, re.String()}
+	return c.MatchesFrom(src, re, 0)
+}
+
+func (c *Cache) MatchesFrom(src Source, re *regexp.Regexp, start int) []Match {
+	k := key{src.Version, re.String(), start}
 	c.mu.Lock()
+	// Most files fit in one match window. A line budget can split that
+	// window many times, so reuse its suffix without another regex scan.
+	if start > 0 {
+		if elem := c.byKey[key{src.Version, re.String(), 0}]; elem != nil {
+			all := elem.Value.(entry).matches
+			if len(all) <= MaxHits {
+				c.recent.MoveToFront(elem)
+				c.mu.Unlock()
+				i := sort.Search(len(all), func(i int) bool { return all[i].Line >= start })
+				return all[i:]
+			}
+		}
+	}
 	if elem := c.byKey[k]; elem != nil {
 		c.recent.MoveToFront(elem)
 		c.mu.Unlock()
@@ -30,7 +51,10 @@ func (c *Cache) Matches(src Source, re *regexp.Regexp) []Match {
 	}
 	c.mu.Unlock()
 
-	matches := Find(src.Lines, re)
+	matches := Find(src.Lines[start:], re)
+	for i := range matches {
+		matches[i].Line += start
+	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if c.byKey == nil {
