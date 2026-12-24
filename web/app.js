@@ -60,6 +60,48 @@ async function post(url, body, signal) {
   if (!res.ok) throw Error(await res.text());
   return res.status === 204 ? null : res.json();
 }
+let initial,
+  exploration = null,
+  displayedExploration = null;
+function loadOptions(options) {
+  $("exclude").value = (options.Exclude || []).join("\n");
+  $("exclude").setCustomValidity("");
+  $("respectIgnore").checked = !options.NoIgnore;
+}
+$("settings").onclick = () => {
+  loadOptions(exploration || initial);
+  $("explore").showModal();
+};
+$("resetExplore").onclick = () => loadOptions(initial);
+$("cancelExplore").onclick = () => $("explore").close();
+$("exclude").oninput = () => $("exclude").setCustomValidity("");
+$("exploreForm").onsubmit = (event) => {
+  event.preventDefault();
+  const names = [...new Set($("exclude").value.split("\n").filter(Boolean))];
+  for (const name of names) {
+    const path = name.replace(/^\.\//, "").replace(/\/$/, "");
+    if (
+      /[\\*?\[\]{}!]/.test(path) ||
+      path.split("/").some((part) => !part || part === "." || part === "..")
+    ) {
+      $("exclude").setCustomValidity(
+        "ディレクトリ名または ./相対パスを指定してください: " + name,
+      );
+      $("exclude").reportValidity();
+      return;
+    }
+  }
+  $("explore").close();
+  const prev = exploration || initial;
+  const noIgnore = !$("respectIgnore").checked;
+  if (
+    noIgnore === prev.NoIgnore &&
+    names.join("\n") === (prev.Exclude || []).join("\n")
+  )
+    return;
+  exploration = { Exclude: names, NoIgnore: noIgnore };
+  update(0, true);
+};
 function navigate(path) {
   cwd = path;
   update();
@@ -100,12 +142,22 @@ function update(delay = 0, refresh = false) {
       Before: +$("before").value,
       After: +$("after").value,
       Refresh: refresh,
+      Exploration: exploration,
     };
     $("notice").hidden = true;
     $("count").textContent = "読込中…";
     try {
       const r = await post("/view", query, controller.signal);
       if (id !== generation) return;
+      initial = r.Initial;
+      displayedExploration = query.Exploration;
+      $("settings").disabled = !initial;
+      $("settings").title = initial
+        ? "このタブの探索条件を変更"
+        : "ファイル指定では探索しません";
+      $("settings").textContent = displayedExploration?.NoIgnore
+        ? "探索設定 · ignore オフ"
+        : "探索設定";
       breadcrumbs(r);
       $("count").textContent = r.Docs.length + " 表示 / " + r.Total + " 候補";
       $("hits").textContent = r.Hits + " 件";
@@ -183,9 +235,10 @@ function gap(section, d, start, end) {
   );
   section.append(el);
 }
+let lastPath;
 function render(next) {
-  const oldPath = docs[current]?.Path,
-    oldLine = line;
+  lastPath = docs[current]?.Path ?? lastPath;
+  const oldLine = line;
   docs = next;
   activeHit = -1;
   list.replaceChildren();
@@ -227,7 +280,7 @@ function render(next) {
   });
   marks = [...view.querySelectorAll("mark")];
   view.scrollLeft = 0;
-  const idx = docs.findIndex((d) => d.Path === oldPath);
+  const idx = docs.findIndex((d) => d.Path === lastPath);
   if (!docs.length) {
     view.append(node("p", "該当するファイルはありません"));
     $("location").textContent = "";
@@ -413,6 +466,7 @@ for (const id of ["edit", "open"])
     try {
       await post("/action", {
         Command: id,
+        Exploration: displayedExploration,
         Path: docs[current].Path,
         Line: line,
       });

@@ -25,6 +25,7 @@
         <select id="dirs" aria-label="子ディレクトリ"></select>
         <button id="refresh" title="再読み込み">↻</button>
         <span class="grow"></span>
+        <button id="settings" disabled>探索設定</button>
         <button id="help">キー操作　?</button>
       </div>
       <div class="bar">
@@ -93,6 +94,35 @@
     <dialog>
       <button id="close">閉じる</button>
       <pre id="message"></pre>
+    </dialog>
+    <dialog id="explore" aria-labelledby="exploreTitle">
+      <form id="exploreForm">
+        <h3 id="exploreTitle">探索設定</h3>
+        <label for="exclude">除外ディレクトリ（1 行に 1 件）</label>
+        <textarea
+          id="exclude"
+          rows="7"
+          spellcheck="false"
+          placeholder="vendor&#10;./frontend/generated"
+        ></textarea>
+        <small
+          >名前だけで全階層を除外します。特定の場所は起動ルートから ./
+          で指定します。</small
+        >
+        <label
+          ><input id="respectIgnore" type="checkbox" /> .gitignore、.ignore
+          などを適用</label
+        >
+        <small
+          >オフにすると、通常は無視されるファイルも探索します。上の除外は有効です。</small
+        >
+        <div class="bar">
+          <button type="button" id="resetExplore">起動時の設定に戻す</button>
+          <span class="grow"></span>
+          <button type="button" id="cancelExplore">キャンセル</button>
+          <button id="applyExplore">適用</button>
+        </div>
+      </form>
     </dialog>
     <output hidden></output>
   </body>

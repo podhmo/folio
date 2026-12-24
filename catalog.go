@@ -25,41 +25,90 @@ type catalog struct {
 	root              *os.Root
 	explicit, exclude []string
 	mu                sync.Mutex
-	files             []file
-	warnings          []string
-	allowed           map[string]bool
+	recent            []*snapshot
+}
+type exploration struct {
+	Exclude  []string
+	NoIgnore bool
+}
+type snapshot struct {
+	options  exploration
+	files    []file
+	warnings []string
+	allowed  map[string]bool
 }
 
-func enumeration(exclude []string) []string {
-	args := []string{"--no-config", "--files", "--hidden", "--no-require-git", "-0"}
-	for _, name := range exclude {
-		args = append(args, "-g", "!"+name+"/")
+// A bare name is recursive. A slash anchors the exclusion at the launch root.
+func exclusion(s string) (string, error) {
+	s = strings.TrimSuffix(s, "/")
+	name := strings.TrimPrefix(s, "./")
+	if name == "." || !fs.ValidPath(name) || strings.ContainsAny(name, "\\*?[]{}!\x00\r\n") {
+		return "", fmt.Errorf("除外にはディレクトリ名または ./相対パスを指定してください: %q", s)
 	}
-	return args
+	if strings.Contains(s, "/") {
+		name = "/" + name
+	}
+	return "!" + name + "/", nil
 }
 
-func (c *catalog) index(refresh bool) ([]file, []string, error) {
+func enumeration(opts exploration) ([]string, error) {
+	args := []string{"--no-config", "--files", "--hidden", "--no-require-git", "-0"}
+	if opts.NoIgnore {
+		args = append(args, "--no-ignore")
+	}
+	for _, s := range opts.Exclude {
+		glob, err := exclusion(s)
+		if err != nil {
+			return nil, err
+		}
+		args = append(args, "-g", glob)
+	}
+	return args, nil
+}
+
+func (c *catalog) index(requested *exploration, refresh bool) (*snapshot, error) {
+	opts := exploration{Exclude: c.exclude}
+	if requested != nil {
+		if c.explicit != nil {
+			return nil, fmt.Errorf("明示ファイルの探索設定は変更できません")
+		}
+		opts = *requested
+	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	if !refresh && c.allowed != nil {
-		return c.files, c.warnings, nil
+	// Keep a few tab configurations hot without retaining an unbounded set of indexes.
+	for i, prev := range c.recent {
+		if prev.options.NoIgnore != opts.NoIgnore || !slices.Equal(prev.options.Exclude, opts.Exclude) {
+			continue
+		}
+		if !refresh {
+			copy(c.recent[1:i+1], c.recent[:i])
+			c.recent[0] = prev
+			return prev, nil
+		}
+		c.recent = slices.Delete(c.recent, i, i+1)
+		break
 	}
 	names := c.explicit
 	var warnings []string
 	if names == nil {
-		cmd := exec.Command("rg", enumeration(c.exclude)...)
+		args, err := enumeration(opts)
+		if err != nil {
+			return nil, err
+		}
+		cmd := exec.Command("rg", args...)
 		cmd.Dir = c.root.Name()
 		var stderr bytes.Buffer
 		cmd.Stderr = &stderr
 		data, err := cmd.Output()
 		if err != nil {
 			if cmd.ProcessState == nil {
-				return nil, nil, fmt.Errorf("ripgrep (rg) をインストールしてください: %w", err)
+				return nil, fmt.Errorf("ripgrep (rg) をインストールしてください: %w", err)
 			}
 			if stderr.Len() > 0 {
 				warnings = append(warnings, stderr.String())
 			} else if cmd.ProcessState.ExitCode() != 1 {
-				return nil, nil, err
+				return nil, err
 			}
 		}
 		names = strings.Split(strings.TrimSuffix(string(data), "\x00"), "\x00")
@@ -86,8 +135,9 @@ func (c *catalog) index(refresh bool) ([]file, []string, error) {
 		files = append(files, file{p, info.Size(), info.ModTime().UnixNano(), i})
 		allowed[p] = true
 	}
-	c.files, c.warnings, c.allowed = files, warnings, allowed
-	return files, warnings, nil
+	idx := &snapshot{options: opts, files: files, warnings: warnings, allowed: allowed}
+	c.recent = append([]*snapshot{idx}, c.recent[:min(2, len(c.recent))]...)
+	return idx, nil
 }
 
 func source(paths, exclude []string, fromStdin bool) (*catalog, error) {

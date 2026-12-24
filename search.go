@@ -21,6 +21,7 @@ const (
 )
 
 type query struct {
+	Exploration                   *exploration
 	Cwd, Filter, Sort, Grep       string
 	Before, After                 int
 	Reverse, Regex, Case, Refresh bool
@@ -35,6 +36,7 @@ type document struct {
 	Hits  int
 }
 type result struct {
+	Initial              *exploration
 	Root                 string
 	Dirs, Warnings       []string
 	Docs                 []document
@@ -131,12 +133,15 @@ func (c *catalog) view(ctx context.Context, q query) (result, error) {
 	if err != nil {
 		return r, err
 	}
-	all, warnings, err := c.index(q.Refresh)
+	if c.explicit == nil {
+		r.Initial = &exploration{Exclude: c.exclude}
+	}
+	idx, err := c.index(q.Exploration, q.Refresh)
 	if err != nil {
 		return r, err
 	}
-	r.Warnings = slices.Clone(warnings)
-	files, dirs := filter(all, q)
+	r.Warnings = slices.Clone(idx.warnings)
+	files, dirs := filter(idx.files, q)
 	r.Total = len(files)
 	r.Dirs = dirs
 	scanned, size, lines := 0, 0, 0

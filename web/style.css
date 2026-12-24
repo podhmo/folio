@@ -297,3 +297,42 @@ p {
   padding: 16px;
   color: #66768c;
 }
+#explore {
+  width: 460px;
+  padding: 22px;
+  color: inherit;
+}
+#explore::backdrop {
+  background: #15264340;
+}
+#exploreForm {
+  display: grid;
+  gap: 10px;
+}
+#explore h3 {
+  margin: 0 0 5px;
+}
+#exclude {
+  resize: vertical;
+  font: 14px/1.5 var(--mono);
+  padding: 8px;
+  border: 1px solid var(--edge);
+  border-radius: 5px;
+}
+#explore small {
+  color: #566479;
+  line-height: 1.6;
+  margin-bottom: 6px;
+}
+#respectIgnore {
+  height: auto;
+  vertical-align: middle;
+}
+#applyExplore {
+  background: var(--blue);
+  color: white;
+}
+#settings:disabled {
+  opacity: 0.55;
+  cursor: default;
+}

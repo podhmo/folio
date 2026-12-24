@@ -9,7 +9,7 @@ import tempfile
 from playwright.sync_api import expect, sync_playwright
 
 
-def check(page, record):
+def check(page, record, sample):
     def fill(name, value):
         with page.expect_response("**/view"):
             page.fill("#" + name, value)
@@ -18,7 +18,8 @@ def check(page, record):
     def clipboard():
         return page.evaluate("navigator.clipboard.readText()")
 
-    expect(page.locator("section")).to_have_count(4)
+    expect(page.locator("section")).to_have_count(5)
+    page.click("#forward")
     page.click("#forward")
     expect(page.locator("#location")).to_have_text("example.html:1")
     page.keyboard.press("J")
@@ -30,10 +31,42 @@ def check(page, record):
     page.click("#next")
     page.click("#next")
     expect(page.locator("#location")).to_have_text("parser/parser.go:11")
+    page.select_option("#dirs", "parser")
+    expect(page.locator("#crumb")).to_contain_text("parser")
+    page.select_option("#sort", "size")
+    expect(page.locator("#count")).to_contain_text("1 表示")
+    page.click("#settings")
+    defaults = page.input_value("#exclude")
+    assert "node_modules" in defaults and "cache" in defaults
+    page.fill("#exclude", "../other")
+    page.click("#applyExplore")
+    expect(page.locator("#explore")).to_be_visible()
+    page.fill("#exclude", ".git")
+    page.uncheck("#respectIgnore")
+    page.click("#applyExplore")
+    expect(page.locator("section")).to_have_count(4)
+    expect(page.locator("#location")).to_have_text("parser/parser.go:11")
+    expect(page.locator("#filter")).to_have_value(".go$ !_test.go$")
+    expect(page.locator("#sort")).to_have_value("size")
+    expect(page.locator("#grep")).to_have_value("^func ")
+    expect(page.locator("#both")).to_have_value("0")
+    page.click("#settings")
+    page.fill("#exclude", "./parser")
+    page.click("#applyExplore")
+    expect(page.locator("section")).to_have_count(0)
+    page.click("#settings")
+    page.click("#resetExplore")
+    expect(page.locator("#exclude")).to_have_value(defaults)
+    expect(page.locator("#respectIgnore")).to_be_checked()
+    page.click("#applyExplore")
+    expect(page.locator("section")).to_have_count(1)
+    expect(page.locator("#location")).to_have_text("parser/parser.go:11")
+    page.click("#crumb button >> nth=0")
+    expect(page.locator("#crumb button")).to_have_count(1)
     page.click("#edit")
     page.wait_for_timeout(400)
     args = record.read_text().splitlines()
-    assert args == [str(pathlib.Path("testdata/sample/parser/parser.go").resolve()), "11", "1"]
+    assert args == [str((sample / "parser/parser.go").resolve()), "11", "1"]
 
     page.evaluate("""() => {
         const c = document.querySelectorAll("code");
@@ -60,7 +93,7 @@ def check(page, record):
     assert clipboard() == page.evaluate("docs[0].Lines[1]+'\\n'+docs[0].Lines[2].slice(0,91)")
     page.click("#crumb button >> nth=0")
     expect(page.locator("#dirs option")).to_have_count(3)
-    fill("filter", "")
+    fill("filter", "!^.gitignore$")
     page.select_option("#sort", "size")
     expect(page.locator("#list button").first).to_have_text("example.html")
     page.click("#reverse")
@@ -73,8 +106,14 @@ with tempfile.TemporaryDirectory() as tmp, sync_playwright() as pw:
     subprocess.run(["go", "build", "-o", binary, "."], check=True)
     recorder = "import sys;print(*sys.argv[2:],sep='\\n',file=open(sys.argv[1],'w'))"
     edit = [sys.executable, "-c", recorder, str(record), "{path}", "{line}", "{column}"]
+    sample = shutil.copytree("testdata/sample", pathlib.Path(tmp) / "sample")
+    (sample / ".gitignore").write_text("ignored.go\n")
+    for name in ["ignored.go", "cache/a.go", "node_modules/b.go"]:
+        f = sample / "parser" / name
+        f.parent.mkdir(exist_ok=True)
+        f.write_text("func Extra() {}\n")
     server = subprocess.Popen(
-        [binary, "--no-browser", "--edit", json.dumps(edit), "testdata/sample"],
+        [binary, "--no-browser", "--edit", json.dumps(edit), "--exclude-dir", "cache", sample],
         stderr=subprocess.PIPE, text=True,
     )
     try:
@@ -85,7 +124,7 @@ with tempfile.TemporaryDirectory() as tmp, sync_playwright() as pw:
         errors = []
         page.on("pageerror", lambda err: errors.append(err))
         page.goto(url)
-        check(page, record)
+        check(page, record, sample)
         assert not errors, errors
         browser.close()
         print("browser smoke test passed")

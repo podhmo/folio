@@ -30,14 +30,16 @@ type app struct {
 type action struct {
 	Path, Command string
 	Line          int
+	Exploration   *exploration
 }
 
 func (a *app) command(req action) (*exec.Cmd, error) {
 	template := a.commands[req.Command]
-	a.mu.Lock()
-	ok := a.allowed[req.Path]
-	a.mu.Unlock()
-	if !ok || len(template) == 0 || req.Line < 1 {
+	if len(template) == 0 || req.Line < 1 {
+		return nil, fs.ErrPermission
+	}
+	idx, err := a.index(req.Exploration, false)
+	if err != nil || !idx.allowed[req.Path] {
 		return nil, fs.ErrPermission
 	}
 	abs := filepath.Join(a.root.Name(), req.Path)
@@ -116,15 +118,10 @@ func main() {
 	defaults := flag.Bool("default-excludes", true, "skip .git and node_modules directories")
 	var exclude []string
 	flag.Func("exclude-dir", "prune directory name or ./relative/path (repeatable)", func(s string) error {
-		s = strings.TrimSuffix(s, "/")
-		name := strings.TrimPrefix(s, "./")
-		if name == "." || !fs.ValidPath(name) || strings.ContainsAny(name, "\\*?[]{}!") {
-			return fmt.Errorf("expected a literal directory name or ./relative/path")
+		if _, err := exclusion(s); err != nil {
+			return err
 		}
-		if strings.Contains(s, "/") {
-			name = "/" + name
-		}
-		exclude = append(exclude, name)
+		exclude = append(exclude, s)
 		return nil
 	})
 	editor := flag.String("edit", `["code","--goto","{path}:{line}:{column}"]`, "editor argv (JSON)")

@@ -134,7 +134,11 @@ func TestEnumeration(t *testing.T) {
 				t.Fatal(r)
 			}
 			// Require the walker itself to reject both directories.
-			cmd := exec.Command("rg", append(enumeration(c.exclude), "--debug")...)
+			args, err := enumeration(exploration{Exclude: c.exclude})
+			if err != nil {
+				t.Fatal(err)
+			}
+			cmd := exec.Command("rg", append(args, "--debug")...)
 			cmd.Dir = root
 			out, err := cmd.CombinedOutput()
 			if err != nil {
@@ -161,11 +165,11 @@ func TestBoundary(t *testing.T) {
 		t.Fatal(r)
 	}
 	a := app{c, "127.0.0.1:3001", map[string][]string{"edit": {"code", "--goto", "{path}:{line}:{column}"}}}
-	cmd, err := a.command(action{"日本 語", "edit", 42})
+	cmd, err := a.command(action{"日本 語", "edit", 42, nil})
 	if err != nil || !slices.Equal(cmd.Args, []string{"code", "--goto", target + ":42:1"}) {
 		t.Fatal(cmd, err)
 	}
-	for _, act := range []action{{"../outside", "edit", 1}, {outside, "edit", 1}, {"日本 語", "sh", 1}, {"日本 語", "edit", 0}} {
+	for _, act := range []action{{"../outside", "edit", 1, nil}, {outside, "edit", 1, nil}, {"日本 語", "sh", 1, nil}, {"日本 語", "edit", 0, nil}} {
 		if _, err := a.command(act); err == nil {
 			t.Error(act)
 		}
@@ -179,7 +183,7 @@ func TestBoundary(t *testing.T) {
 	if r := runView(t, c, query{}); len(r.Docs) != 0 || len(r.Warnings) == 0 {
 		t.Fatal(r)
 	}
-	if _, err := a.command(action{"日本 語", "edit", 1}); err == nil {
+	if _, err := a.command(action{"日本 語", "edit", 1, nil}); err == nil {
 		t.Fatal("symlink opened")
 	}
 	for _, tc := range []struct {
@@ -224,7 +228,7 @@ func TestSpecificSubtree(t *testing.T) {
 	write(t, root, "a/cache/dep", "ignored")
 	write(t, root, "b/cache/dep", "kept")
 	c := openCatalog(t, root)
-	c.exclude = []string{"/a/cache"}
+	c.exclude = []string{"./a/cache"}
 	r := runView(t, c, query{})
 	if len(r.Docs) != 1 || r.Docs[0].Path != "b/cache/dep" {
 		t.Fatal(r)
@@ -248,5 +252,61 @@ func TestExplicit(t *testing.T) {
 	defer empty.root.Close()
 	if r := runView(t, empty, query{}); r.Total != 0 {
 		t.Fatal(r)
+	}
+}
+
+func TestExplorationOptions(t *testing.T) {
+	root := t.TempDir()
+	p := write(t, root, "a/main.go", "visible")
+	write(t, root, ".gitignore", "ignored.go\n")
+	write(t, root, "a/ignored.go", "ignored")
+	write(t, root, "a/node_modules/x.go", "dependency")
+	write(t, root, "a/my cache/x.go", "cached")
+	c := openCatalog(t, root)
+	q := query{Filter: ".go$", Cwd: "a"}
+	first := runView(t, c, q)
+	if first.Total != 1 || !slices.Equal(first.Initial.Exclude, c.exclude) {
+		t.Fatal(first)
+	}
+	opts := &exploration{Exclude: []string{"./a/my cache"}, NoIgnore: true}
+	q.Exploration = opts
+	if r := runView(t, c, q); r.Total != 3 {
+		t.Fatal(r)
+	}
+	write(t, root, "a/new.go", "new")
+	q.Exploration = nil
+	if r := runView(t, c, q); r.Total != 1 {
+		t.Fatal("tab lost cached index", r)
+	}
+	q.Exploration = opts
+	if r := runView(t, c, q); r.Total != 3 {
+		t.Fatal("unexpected rescan", r)
+	}
+	q.Refresh = true
+	if r := runView(t, c, q); r.Total != 4 {
+		t.Fatal(r)
+	}
+	a := app{c, "", map[string][]string{"edit": {"code", "{path}"}}}
+	act := action{Path: "a/ignored.go", Line: 1, Command: "edit"}
+	if _, err := a.command(act); err == nil {
+		t.Fatal("ignored editor target")
+	}
+	act.Exploration = opts
+	if _, err := a.command(act); err != nil {
+		t.Fatal(err)
+	}
+	q.Exploration = &exploration{}
+	if r := runView(t, c, q); r.Total != 4 {
+		t.Fatal(r)
+	}
+	explicit := openCatalog(t, p)
+	if _, err := explicit.view(t.Context(), q); err == nil {
+		t.Fatal("explicit file scope changed")
+	}
+	for _, bad := range []string{"../a", "a/*", "/abs", "a//b", ".", "!x", "x\x00"} {
+		q.Exploration = &exploration{Exclude: []string{bad}}
+		if _, err := c.view(t.Context(), q); err == nil {
+			t.Error(bad)
+		}
 	}
 }
