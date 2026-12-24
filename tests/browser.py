@@ -133,6 +133,47 @@ def check(page, record, sample):
     expect(page.locator("#location")).to_have_text(before)
 
 
+def check_selection(page, sample):
+    """A real backwards mouse drag across two files, including an empty line."""
+    folder = sample / "clipboard"
+    folder.mkdir()
+    first = "left 🚀\n\n\t前半  "
+    second = "後半 🐈 end"
+    (folder / "a.txt").write_text(first)
+    (folder / "b.txt").write_text(second)
+    page.reload()
+    page.click("#refresh")
+    expect(page.locator('#dirs option[value="clipboard"]')).to_have_count(1)
+    page.select_option("#dirs", "clipboard")
+    expect(page.locator("code")).to_have_count(4)
+    page.keyboard.press("Escape")
+
+    # Locate exact character boundaries using UTF-16 offsets in the rendered text.
+    def point(row, offset):
+        return page.locator("code").nth(row).evaluate("""(el, offset) => {
+            const r = document.createRange();
+            r.setStart(el.firstChild, offset);
+            r.collapse(true);
+            const box = r.getBoundingClientRect();
+            return [box.left, box.top+box.height/2];
+        }""", offset)
+
+    start = point(3, 5)
+    end = point(0, 5)
+    page.mouse.move(*start)
+    page.mouse.down()
+    page.mouse.move(*end, steps=12)
+    page.mouse.up()
+    page.keyboard.press("Control+c")
+    assert page.evaluate("navigator.clipboard.readText()") == "🚀\n\n\t前半  \n\n…\n\n後半 🐈"
+    page.click("#pos")
+    assert page.evaluate("navigator.clipboard.readText()") == "clipboard/a.txt:1-3\nclipboard/b.txt:1"
+    page.click("#md")
+    markdown = page.evaluate("navigator.clipboard.readText()")
+    assert markdown == ("### clipboard/a.txt:1-3\n\n```txt\n🚀\n\n\t前半  \n```\n\n"
+                        "### clipboard/b.txt:1\n\n```txt\n後半 🐈\n```")
+
+
 with tempfile.TemporaryDirectory() as tmp, sync_playwright() as pw:
     binary = pathlib.Path(tmp) / "folio"
     record = pathlib.Path(tmp) / "args"
@@ -158,6 +199,7 @@ with tempfile.TemporaryDirectory() as tmp, sync_playwright() as pw:
         page.on("pageerror", lambda err: errors.append(err))
         page.goto(url)
         check(page, record, sample)
+        check_selection(page, sample)
         assert not errors, errors
         browser.close()
         print("browser smoke test passed")
