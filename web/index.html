@@ -1,53 +1,99 @@
 <!doctype html>
 <html lang="ja">
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>folio</title>
-<link rel="stylesheet" href="style.css">
-<script defer src="app.js"></script>
-<body>
-<header>
-<div class="bar top">
-<strong><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 6v15h13M7 3h13v14H7zM10 8h7m-7 4h4"/></svg>folio</strong>
-<button id="toggle" title="一覧を切り替え">◧</button>
-<nav id="crumb"></nav>
-<select id="dirs" aria-label="子ディレクトリ"></select>
-<button id="refresh" title="再読み込み">↻</button>
-<span class="grow"></span>
-<button id="help">キー操作　?</button>
-</div>
-<div class="bar">
-<label for="filter">パス</label>
-<input class="grow" id="filter" placeholder="ファイルを絞り込み　例　.go$ !_test.go$" autocomplete="off">
-<select id="sort" aria-label="並び順"><option value="path">相対パス</option><option value="name">ファイル名</option><option value="time">更新日時</option><option value="size">サイズ</option><option value="input">入力順</option></select>
-<button id="reverse" title="昇順・降順" aria-pressed="false">↑</button>
-<button id="wrap" aria-pressed="true">折り返し</button>
-</div>
-<div class="bar">
-<label for="grep">grep</label>
-<input class="grow" id="grep" placeholder="本文を検索　例　^func " autocomplete="off">
-<button id="regex" aria-pressed="true" title="正規表現">.*</button>
-<button id="exact" aria-pressed="false" title="大文字小文字を区別">Aa</button>
-<label>前 <input type="number" min="0" id="before" value="2"></label>
-<label>後 <input type="number" min="0" id="after" value="2"></label>
-<label>前後 <input type="number" min="0" id="both" value="2"></label>
-<span id="hits">0 件</span>
-<button id="prev" title="前の一致">↑</button><button id="next" title="次の一致">↓</button>
-</div>
-</header>
-<div id="notice" hidden></div>
-<main>
-<aside><div class="bar"><b id="count"></b><span class="grow"></span><button id="back" title="前のファイル">↑</button><button id="forward" title="次のファイル">↓</button></div>
-<div id="list"></div></aside>
-<article id="view" tabindex="0"></article>
-</main>
-<footer class="bar">
-<button id="warnings" hidden></button>
-<span id="location" class="grow"></span>
-<button id="path">パス</button><button id="pos">位置</button><button id="raw">原文</button><button id="md">Markdown</button>
-<select id="bulk" aria-label="一括コピー"><option value="">一括コピー</option><option value="paths">表示パス</option><option value="raw">表示原文</option><option value="md">表示 Markdown</option></select>
-<button id="open">開く</button><button id="edit">エディタ ↗</button>
-</footer>
-<dialog><button id="close">閉じる</button><pre id="message"></pre></dialog>
-<output hidden></output>
-</body></html>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>folio</title>
+  <link rel="stylesheet" href="style.css" />
+  <script defer src="app.js"></script>
+  <body>
+    <header>
+      <div class="bar top">
+        <strong
+          ><svg
+            width="24"
+            height="24"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="2"
+          >
+            <path d="M3 6v15h13M7 3h13v14H7zM10 8h7m-7 4h4" /></svg
+          >folio</strong
+        >
+        <button id="toggle" title="一覧を切り替え">◧</button>
+        <nav id="crumb"></nav>
+        <select id="dirs" aria-label="子ディレクトリ"></select>
+        <button id="refresh" title="再読み込み">↻</button>
+        <span class="grow"></span>
+        <button id="help">キー操作　?</button>
+      </div>
+      <div class="bar">
+        <label for="filter">パス</label>
+        <input
+          class="grow"
+          id="filter"
+          placeholder="ファイルを絞り込み　例　.go$ !_test.go$"
+          autocomplete="off"
+        />
+        <select id="sort" aria-label="並び順">
+          <option value="path">相対パス</option>
+          <option value="name">ファイル名</option>
+          <option value="time">更新日時</option>
+          <option value="size">サイズ</option>
+          <option value="input">入力順</option>
+        </select>
+        <button id="reverse" title="昇順・降順" aria-pressed="false">↑</button>
+        <button id="wrap" aria-pressed="true">折り返し</button>
+      </div>
+      <div class="bar">
+        <label for="grep">grep</label>
+        <input
+          class="grow"
+          id="grep"
+          placeholder="本文を検索　例　^func "
+          autocomplete="off"
+        />
+        <button id="regex" aria-pressed="true" title="正規表現">.*</button>
+        <button id="exact" aria-pressed="false" title="大文字小文字を区別">
+          Aa
+        </button>
+        <label>前 <input type="number" min="0" id="before" value="2" /></label>
+        <label>後 <input type="number" min="0" id="after" value="2" /></label>
+        <label>前後 <input type="number" min="0" id="both" value="2" /></label>
+        <span id="hits">0 件</span>
+        <button id="prev" title="前の一致">↑</button
+        ><button id="next" title="次の一致">↓</button>
+      </div>
+    </header>
+    <div id="notice" hidden></div>
+    <main>
+      <aside>
+        <div class="bar">
+          <b id="count"></b><span class="grow"></span
+          ><button id="back" title="前のファイル">↑</button
+          ><button id="forward" title="次のファイル">↓</button>
+        </div>
+        <div id="list"></div>
+      </aside>
+      <article id="view" tabindex="0"></article>
+    </main>
+    <footer class="bar">
+      <button id="warnings" hidden></button>
+      <span id="location" class="grow"></span>
+      <button id="path">パス</button><button id="pos">位置</button
+      ><button id="raw">原文</button><button id="md">Markdown</button>
+      <select id="bulk" aria-label="一括コピー">
+        <option value="">一括コピー</option>
+        <option value="paths">表示パス</option>
+        <option value="raw">表示原文</option>
+        <option value="md">表示 Markdown</option>
+      </select>
+      <button id="open">開く</button><button id="edit">エディタ ↗</button>
+    </footer>
+    <dialog>
+      <button id="close">閉じる</button>
+      <pre id="message"></pre>
+    </dialog>
+    <output hidden></output>
+  </body>
+</html>

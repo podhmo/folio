@@ -117,7 +117,7 @@ func (c *catalog) read(p string) ([]byte, error) {
 		return nil, fmt.Errorf("1 MiB 超")
 	}
 	if bytes.IndexByte(b, 0) >= 0 || !utf8.Valid(b) {
-		return nil, fmt.Errorf("binary / UTF-8 以外")
+		return b, fmt.Errorf("binary / UTF-8 以外")
 	}
 	return b, nil
 }
@@ -157,18 +157,29 @@ func (c *catalog) view(ctx context.Context, q query) (result, error) {
 			break
 		}
 		data, err := c.read(f.Path)
+		scanned += len(data)
 		if err != nil {
 			r.Warnings = append(r.Warnings, f.Path+": "+err.Error())
 			continue
 		}
-		scanned += len(data)
 		d := search(f.Path, data, re, q)
 		if d.Ranges == nil && d.Hits == 0 {
 			r.Checked++
 			continue
 		}
-		if size+len(data) > displayLimit || lines+len(d.Lines) > lineLimit || r.Hits+d.Hits > hitLimit {
-			r.Limit = "表示 4 MiB / 30000 行 / 50000 一致"
+		if len(d.Lines) > lineLimit || d.Hits > hitLimit {
+			r.Warnings = append(r.Warnings, f.Path+": 30000 行または 50000 一致超")
+			continue
+		}
+		switch {
+		case size+len(data) > displayLimit:
+			r.Limit = "表示 4 MiB"
+		case lines+len(d.Lines) > lineLimit:
+			r.Limit = "表示 30000 行"
+		case r.Hits+d.Hits > hitLimit:
+			r.Limit = "表示 50000 一致"
+		}
+		if r.Limit != "" {
 			break
 		}
 		r.Checked++

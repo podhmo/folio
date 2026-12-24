@@ -90,10 +90,10 @@ func (c *catalog) index(refresh bool) ([]file, []string, error) {
 	return files, warnings, nil
 }
 
-func source(paths, exclude []string) (*catalog, error) {
+func source(paths, exclude []string, fromStdin bool) (*catalog, error) {
 	base := "."
 	var explicit []string
-	if len(paths) == 1 {
+	if !fromStdin && len(paths) == 1 {
 		if info, err := os.Stat(paths[0]); err == nil && info.IsDir() {
 			base = paths[0]
 			paths = nil

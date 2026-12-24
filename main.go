@@ -115,11 +115,16 @@ func main() {
 	headless := flag.Bool("no-browser", false, "print URL only")
 	defaults := flag.Bool("default-excludes", true, "skip .git and node_modules directories")
 	var exclude []string
-	flag.Func("exclude-dir", "additional directory basename to prune (repeatable)", func(s string) error {
-		if s == "" || strings.ContainsAny(s, "/\\*?[]{}!") {
-			return fmt.Errorf("expected a literal directory name")
+	flag.Func("exclude-dir", "prune directory name or ./relative/path (repeatable)", func(s string) error {
+		s = strings.TrimSuffix(s, "/")
+		name := strings.TrimPrefix(s, "./")
+		if name == "." || !fs.ValidPath(name) || strings.ContainsAny(name, "\\*?[]{}!") {
+			return fmt.Errorf("expected a literal directory name or ./relative/path")
 		}
-		exclude = append(exclude, s)
+		if strings.Contains(s, "/") {
+			name = "/" + name
+		}
+		exclude = append(exclude, name)
 		return nil
 	})
 	editor := flag.String("edit", `["code","--goto","{path}:{line}:{column}"]`, "editor argv (JSON)")
@@ -135,7 +140,8 @@ func main() {
 	if flag.NArg() > 0 {
 		args = flag.Args()
 	}
-	if len(args) == 1 && args[0] == "-" {
+	fromStdin := len(args) == 1 && args[0] == "-"
+	if fromStdin {
 		args = []string{}
 		scan := bufio.NewScanner(os.Stdin)
 		for scan.Scan() {
@@ -147,7 +153,7 @@ func main() {
 			log.Fatal(err)
 		}
 	}
-	c, err := source(args, exclude)
+	c, err := source(args, exclude, fromStdin)
 	if err != nil {
 		log.Fatal(err)
 	}
