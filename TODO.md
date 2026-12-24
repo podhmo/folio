@@ -1,6 +1,6 @@
 # main の開発課題
 
-ID は [試作時の台帳](https://github.com/podhmo/folio/blob/5cdfdc1/TODO.md) から継続する。現在の根拠は [検証記録](docs/findings.md) と [設計](DESIGN.md) にまとめた。
+ID は [試作時の台帳](https://github.com/podhmo/folio/blob/90a34e5/TODO.md) から継続する。現在の根拠は [検証記録](docs/findings.md) と [設計](DESIGN.md) にまとめた。
 
 ## 優先する試用と改善
 

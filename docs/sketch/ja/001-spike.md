@@ -1,6 +1,6 @@
 # folio スパイク結果報告 — 連続閲覧と原文上の位置
 
-対象は [prototype の 5cdfdc1](https://github.com/podhmo/folio/tree/5cdfdc1)。この記録は main の設計着手前の評価と提案をまとめたもの。測定の詳細は [検証記録](https://github.com/podhmo/folio/blob/5cdfdc1/docs/findings.md) を参照。
+対象は [prototype の 90a34e5](https://github.com/podhmo/folio/tree/90a34e5)。この記録は main の設計着手前の評価と提案をまとめたもの。測定の詳細は [検証記録](https://github.com/podhmo/folio/blob/90a34e5/docs/findings.md) を参照。
 
 ## 結論
 
@@ -32,7 +32,7 @@ Linux amd64、Go 1.27.5、rg 15.2.0、Chromium 156。各 100 行の 1,000 ファ
 
 ## 2. 検索結果と本文取得を分ける
 
-[当時の search.go](https://github.com/podhmo/folio/blob/5cdfdc1/search.go) の文書は次の構造だった。
+[当時の search.go](https://github.com/podhmo/folio/blob/90a34e5/search.go) の文書は次の構造だった。
 
 ```go
 type document struct {
