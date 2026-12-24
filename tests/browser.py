@@ -213,12 +213,23 @@ def check_restoration(page, sample):
     assert numbers(0) == [1, 5]
     expect(page.locator("h2")).to_have_count(1)
     expect(page.locator("h2")).to_contain_text("2 件")
+    page.click("#prev")
+    fill("both","1")
+    assert numbers(0) == [1, 2, 4, 5]
+    expect(page.locator("#location")).to_have_text("restore/b.txt:5")
+    expect(page.locator("#hits")).to_have_text("2/2")
+    fill("both","0")
+    expect(page.locator("#hits")).to_have_text("2/2")
     page.click(".gap")
     expect(page.locator("code")).to_have_count(5)
     expect(page.locator("code").nth(1)).to_have_text("updated middle")
     update(lambda: page.click("#collapse"))
     assert numbers(0) == [1, 5]
     expect(page.locator("#collapse")).to_be_hidden()
+    update(lambda: page.click("#less"))
+    assert numbers(0) == [1]
+    expect(page.locator("#less")).to_be_hidden()
+    expect(page.locator("#more")).to_be_visible()
 
 
 def check_selection(page, sample):
@@ -292,6 +303,72 @@ def check_long_file(page, sample):
     assert page.evaluate("navigator.clipboard.readText()") == "line 1600"
 
 
+def check_viewport(page, sample):
+    """Cursor and first visible source line are distinct, even after reflow."""
+    folder = sample / "reading"
+    folder.mkdir()
+    for filename in ("a.txt", "b.txt", "c.txt"):
+        (folder / filename).write_text("".join(
+            f"Marker {n} " + "long long " * 16 + "\n" if n % 3 == 0 else "body\n"
+            for n in range(300)
+        ))
+    page.set_viewport_size({"width": 1100, "height": 760})
+    page.reload()
+    expect(page.locator("#settings")).to_be_enabled()
+
+    def update(action):
+        with page.expect_response("**/view"):
+            action()
+        expect(page.locator("#count")).to_contain_text("候補")
+
+    update(lambda: page.click("#refresh"))
+    update(lambda: page.select_option("#dirs", "reading"))
+    update(lambda: page.fill("#grep", "^Marker"))
+    update(lambda: page.fill("#both", "0"))
+    page.click("#settings")
+    page.fill("#batch", "1")
+    update(lambda: page.click("#applyExplore"))
+    update(lambda: page.click("#more"))
+    page.locator(".gap").first.click()
+    expect(page.locator("#collapse")).to_be_visible()
+    page.evaluate("""() => {
+        const row = document.querySelectorAll('section')[1].querySelector('[data-line="100"]');
+        row.scrollIntoView({block:'start'});
+        document.querySelector('#view').scrollTop -= 45;
+    }""")
+
+    def anchored():
+        expect(page.locator("#list button.active")).to_have_text("b.txt")
+        expect(page.locator("#location")).to_have_text("reading/a.txt:1")
+        page.wait_for_function("""() => {
+            const view = document.querySelector('#view');
+            const rect = view.getBoundingClientRect();
+            const scale = view.currentCSSZoom || 1;
+            const row = document.elementFromPoint(rect.left+20*scale, rect.top+50*scale).closest('.line');
+            return row?.dataset.line === '100' && row.closest('section').dataset.index === '1'
+                && Math.abs((row.getBoundingClientRect().top - rect.top)/scale - 45) < 2;
+        }""", timeout=3000)
+
+    anchored()
+    page.evaluate("document.body.style.zoom='1.25'")
+    anchored()
+    page.evaluate("document.body.style.zoom='1'")
+    anchored()
+    page.set_viewport_size({"width": 800, "height": 730})
+    anchored()
+    page.click("#toggle")
+    anchored()
+    page.click("#wrap")
+    anchored()
+    update(lambda: page.fill("#before", "1"))
+    anchored()
+    page.click("#wrap")
+    page.click("#toggle")
+    anchored()
+    page.locator("aside").evaluate("el=>el.style.width='325px'")
+    anchored()
+
+
 with tempfile.TemporaryDirectory() as tmp, sync_playwright() as pw:
     binary = pathlib.Path(tmp) / "folio"
     record = pathlib.Path(tmp) / "args"
@@ -320,6 +397,7 @@ with tempfile.TemporaryDirectory() as tmp, sync_playwright() as pw:
         check_restoration(page, sample)
         check_selection(page, sample)
         check_long_file(page, sample)
+        check_viewport(page, sample)
         assert not errors, errors
         browser.close()
         print("browser smoke test passed")

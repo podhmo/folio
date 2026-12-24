@@ -29,7 +29,6 @@
           展開を戻す
         </button>
         <button id="settings" disabled>探索設定</button>
-        <button id="more" hidden>続きを読み込む ↓</button>
         <button id="help">キー操作　?</button>
       </div>
       <div class="bar">
@@ -70,7 +69,13 @@
         ><button id="next" title="次の一致">↓</button>
       </div>
     </header>
-    <div id="notice" hidden></div>
+    <div id="paging">
+      <div id="notice" hidden></div>
+      <button id="less" hidden title="追加ページの自動読み込みを解除">
+        先頭ページのみ
+      </button>
+      <button id="more" hidden>続きを読み込む ↓</button>
+    </div>
     <main>
       <aside>
         <div class="bar">

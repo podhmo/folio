@@ -43,6 +43,28 @@ strong {
   letter-spacing: -1px;
   margin-right: 14px;
 }
+.top button,
+#paging button {
+  white-space: nowrap;
+}
+#dirs {
+  max-width: 22vw;
+}
+#paging {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  background: #fff2da;
+}
+#paging:has(button:not([hidden])) {
+  padding: 4px 16px 4px 0;
+}
+#less {
+  margin-left: auto;
+}
+#notice {
+  flex: 1;
+}
 nav {
   overflow: auto;
   white-space: nowrap;

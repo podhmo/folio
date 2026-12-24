@@ -1,4 +1,4 @@
-import { capture, restore } from "./position.js";
+import { capture, restore, captureMatch, findMatch } from "./position.js";
 import { Expansions } from "./expansions.js";
 import { loadPages } from "./pages.js";
 import { post } from "./api.js";
@@ -129,7 +129,8 @@ $("dirs").onchange = (e) => {
 // Remember how far the user explicitly read, even through an empty result.
 let pageDepth = 1,
   loadedPages = 0,
-  pageScope;
+  pageScope,
+  previousQuery;
 let nextQuery,
   checked = 0,
   warnings = [],
@@ -137,7 +138,7 @@ let nextQuery,
   batch = 200,
   fileMiB = 1;
 function update(delay = 0, refresh = false, continuation = null) {
-  $("more").hidden = true;
+  $("more").disabled = true;
   clearTimeout(timer);
   controller?.abort();
   const id = ++generation;
@@ -159,7 +160,6 @@ function update(delay = 0, refresh = false, continuation = null) {
       Refresh: refresh,
       Exploration: exploration,
     };
-    $("notice").hidden = true;
     $("count").textContent = "読込中…";
     try {
       const scope = JSON.stringify([
@@ -169,11 +169,20 @@ function update(delay = 0, refresh = false, continuation = null) {
         query.FileMiB,
       ]);
       const depth = continuation || scope !== pageScope ? 1 : pageDepth;
+      const samePattern =
+        previousQuery &&
+        ["Grep", "Regex", "Case"].every((k) => previousQuery[k] === query[k]);
+      const sameCandidates =
+        samePattern &&
+        ["Filter", "Sort", "Reverse", "Exploration"].every(
+          (k) => previousQuery[k] === query[k],
+        );
+      const targetHits = depth > 1 && sameCandidates ? marks.length : 0;
       const {
         result: r,
         next,
         pages,
-      } = await loadPages(query, depth, controller.signal);
+      } = await loadPages(query, depth, controller.signal, targetHits);
       if (id !== generation) return;
       initial = r.Initial;
       displayedExploration = query.Exploration;
@@ -195,16 +204,24 @@ function update(delay = 0, refresh = false, continuation = null) {
       if (pageScope !== scope) pageDepth = 1;
       pageScope = scope;
       loadedPages = continuation ? loadedPages + 1 : pages;
-      pageDepth = Math.max(pageDepth, loadedPages);
+      if (continuation) pageDepth = Math.max(pageDepth, loadedPages);
+      $("less").hidden = pageDepth < 2;
+      previousQuery = query;
       nextQuery = next;
+      $("more").disabled = false;
       $("more").hidden = !nextQuery;
+      $("notice").hidden = true;
       if (r.Resume) r.Docs.at(-1).Partial = true;
-      render(r.Docs, continuation);
+      render(r.Docs, continuation, samePattern);
       $("count").textContent = docs.length + " 表示 / " + r.Total + " 候補";
-      $("hits").textContent = marks.length + " 件";
+      updateHitCount();
       $("warnings").hidden = !warnings.length;
       $("warnings").textContent = "注意 " + warnings.length;
       $("warnings").onclick = () => show(warnings.join("\n"));
+      if (!r.Limit && checked === r.Total && pageDepth > 1) {
+        $("notice").hidden = false;
+        $("notice").textContent = loadedPages + " ページ読み込み済み";
+      }
       if (r.Limit || checked < r.Total) {
         $("notice").hidden = false;
         $("notice").textContent =
@@ -256,6 +273,10 @@ $("toggle").onclick = () => {
 $("refresh").onclick = () => update(0, true);
 
 let lastPath;
+$("less").onclick = () => {
+  pageDepth = 1;
+  update();
+};
 $("more").onclick = () => update(0, false, nextQuery);
 function read(d, start, end) {
   return post("/range", {
@@ -288,7 +309,11 @@ function reflow(change) {
   syncViewport();
 }
 
-function render(next, continuation) {
+function updateHitCount() {
+  $("hits").textContent =
+    activeHit < 0 ? marks.length + " 件" : activeHit + 1 + "/" + marks.length;
+}
+function render(next, continuation, samePattern) {
   const append = continuation && docs.length > 0;
   if (continuation?.Resume) {
     const part = next.shift();
@@ -299,6 +324,8 @@ function render(next, continuation) {
     appendChunks(sections.at(-1), part, continuation.Resume.Line, gapsUI);
     docs[docs.length - 1] = part;
   }
+  const active =
+    !append && samePattern ? captureMatch(marks[activeHit], docs) : null;
   const anchor = append ? null : capture(view, docs);
   lastPath = docs[current]?.Path ?? lastPath;
   const oldLine = line;
@@ -325,10 +352,13 @@ function render(next, continuation) {
   $("collapse").hidden = !saved.size;
   marks = [...view.querySelectorAll("mark")];
   if (append) return;
+  activeHit = findMatch(active, docs, sections, marks);
+  marks[activeHit]?.classList.add("active");
   view.scrollLeft = 0;
   const idx = docs.findIndex((d) => d.Path === lastPath);
   if (!docs.length) {
     view.append(node("p", "該当するファイルはありません"));
+    readingAnchor = null;
     $("location").textContent = "";
     return;
   }
@@ -360,9 +390,23 @@ function select(i, row) {
   $("location").title = $("location").textContent;
 }
 let alignedTop = -1;
+let readingAnchor = null;
+let readingWidth = view.clientWidth;
+function recordViewport() {
+  alignedTop = view.scrollTop;
+  readingWidth = view.clientWidth;
+  readingAnchor = capture(view, docs);
+}
+new ResizeObserver(() => {
+  if (readingWidth === view.clientWidth) return;
+  restore(view, docs, sections, readingAnchor);
+  syncViewport();
+}).observe(view);
 function align(el) {
   view.scrollTop +=
-    el.getBoundingClientRect().top - view.getBoundingClientRect().top - 44;
+    (el.getBoundingClientRect().top - view.getBoundingClientRect().top) /
+      (view.currentCSSZoom || 1) -
+    44;
 }
 function nearestRow(section, target) {
   if (target) {
@@ -388,7 +432,7 @@ function jump(i, target = 0) {
   select(i, row);
   if (target && row) align(row);
   else view.scrollTop = section.offsetTop;
-  alignedTop = view.scrollTop;
+  recordViewport();
 }
 view.onclick = (e) => {
   const row = e.target.closest(".line");
@@ -396,13 +440,14 @@ view.onclick = (e) => {
     select(+row.closest("section").dataset.index, row);
 };
 function syncViewport() {
-  alignedTop = view.scrollTop;
+  recordViewport();
   const i = sections.findLastIndex((s) => s.offsetTop <= view.scrollTop + 1);
   if (i < 0) return;
   if (i !== viewport) follow(i);
 }
 view.onscroll = () => {
-  if (view.scrollTop !== alignedTop) syncViewport();
+  if (readingWidth === view.clientWidth && view.scrollTop !== alignedTop)
+    syncViewport();
 };
 function match(delta) {
   if (!marks.length) return;
@@ -415,8 +460,8 @@ function match(delta) {
   select(+row.closest("section").dataset.index, row);
   align(mark);
   mark.scrollIntoView({ block: "nearest", inline: "nearest" });
-  alignedTop = view.scrollTop;
-  $("hits").textContent = activeHit + 1 + "/" + marks.length;
+  recordViewport();
+  updateHitCount();
 }
 $("back").onclick = () => jump(viewport - 1);
 $("forward").onclick = () => jump(viewport + 1);

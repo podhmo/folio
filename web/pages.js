@@ -13,14 +13,17 @@ function nextRequest(query, result) {
 
 // A new query must start at the beginning: old offsets depend on the filter,
 // ordering, and snapshot. Build one result before replacing the current DOM.
-export async function loadPages(query, depth, signal) {
+export async function loadPages(query, depth, signal, targetHits = 0) {
   let result = await post("/view", query, signal);
   let next = nextRequest(query, result);
   const documents = result.Docs;
   const warnings = result.Warnings || [];
   let checked = result.Checked;
   let pages = 1;
-  while (next && pages < depth) {
+  let hits = result.Hits;
+  // More context can push a previously loaded hit beyond the last page.
+  // Bound extra work even if the user requests a million context lines.
+  while (next && (pages < depth || (hits < targetHits && pages < depth + 4))) {
     const page = await post("/view", next, signal);
     if (next.Resume) {
       const previous = documents.at(-1);
@@ -38,6 +41,7 @@ export async function loadPages(query, depth, signal) {
     for (const d of page.Docs) documents.push(d);
     for (const message of page.Warnings || []) warnings.push(message);
     checked += page.Checked;
+    hits += page.Hits;
     result = page;
     next = nextRequest(query, page);
     pages++;
@@ -46,6 +50,7 @@ export async function loadPages(query, depth, signal) {
     result: {
       ...result,
       Docs: documents,
+      Hits: hits,
       Warnings: warnings,
       Checked: checked,
     },
