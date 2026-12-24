@@ -1,0 +1,455 @@
+import { post } from "./api.js";
+import { groups, format } from "./selection.js";
+import { button, node, sectionFor } from "./reader.js";
+const $ = (id) => document.getElementById(id);
+const view = $("view"),
+  list = $("list");
+function pressed(id) {
+  return $(id).ariaPressed === "true";
+}
+let cwd = "",
+  docs = [],
+  sections = [],
+  marks = [],
+  current = 0,
+  line = 1;
+let selected,
+  activeHit = -1,
+  timer,
+  controller,
+  generation = 0,
+  toastTimer;
+function toast(text) {
+  const el = document.querySelector("output");
+  el.textContent = text;
+  el.hidden = false;
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => (el.hidden = true), 2400);
+}
+function show(text) {
+  $("message").textContent = text;
+  document.querySelector("dialog").showModal();
+}
+$("close").onclick = () => document.querySelector("dialog").close();
+$("help").onclick = () =>
+  show(`f  パス     /  grep     Esc  閲覧に戻る
+j / k  上下スクロール    J / K  次・前のファイル
+n / N  次・前の一致      + / -  前後行を増減
+e  エディタ    o  開く    y  位置をコピー
+行番号をクリックして対象行を指定できます。
+選択中は「位置」「原文」「Markdown」が選択範囲に対応します。
+パスは空白で AND、! で除外、^ で先頭、$ で末尾一致。
+grep の .* は正規表現、Aa は大文字小文字の区別です。`);
+
+let initial,
+  exploration = null,
+  displayedExploration = null;
+function loadOptions(options, pageSize = batch, maxFile = fileMiB) {
+  $("batch").value = pageSize;
+  $("fileMiB").value = maxFile;
+  $("exclude").value = (options.Exclude || []).join("\n");
+  $("exclude").setCustomValidity("");
+  $("respectIgnore").checked = !options.NoIgnore;
+}
+$("settings").onclick = () => {
+  loadOptions(exploration || initial || {});
+  $("explore").showModal();
+};
+$("resetExplore").onclick = () => loadOptions(initial || {}, 200, 1);
+$("cancelExplore").onclick = () => $("explore").close();
+$("exclude").oninput = () => $("exclude").setCustomValidity("");
+$("exploreForm").onsubmit = (event) => {
+  event.preventDefault();
+  const names = [...new Set($("exclude").value.split("\n").filter(Boolean))];
+  for (const name of names) {
+    const path = name.replace(/^\.\//, "").replace(/\/$/, "");
+    if (
+      /[\\*?\[\]{}!]/.test(path) ||
+      path.split("/").some((part) => !part || part === "." || part === "..")
+    ) {
+      $("exclude").setCustomValidity(
+        "ディレクトリ名または ./相対パスを指定してください: " + name,
+      );
+      $("exclude").reportValidity();
+      return;
+    }
+  }
+  $("explore").close();
+  const prev = exploration || initial || { NoIgnore: false };
+  const noIgnore = !$("respectIgnore").checked;
+  const resize = batch !== +$("batch").value || fileMiB !== +$("fileMiB").value;
+  batch = +$("batch").value;
+  fileMiB = +$("fileMiB").value;
+  if (
+    noIgnore === prev.NoIgnore &&
+    names.join("\n") === (prev.Exclude || []).join("\n")
+  ) {
+    if (resize) update();
+    return;
+  }
+  exploration = { Exclude: names, NoIgnore: noIgnore };
+  update(0, true);
+};
+function navigate(path) {
+  cwd = path;
+  update();
+}
+function breadcrumbs(r) {
+  const crumb = $("crumb");
+  const root = button(r.Root.split("/").pop() || "/", () => navigate(""));
+  root.title = r.Root;
+  crumb.replaceChildren(root);
+  const parts = cwd ? cwd.split("/") : [];
+  parts.forEach((part, i) =>
+    crumb.append(
+      "/",
+      button(part, () => navigate(parts.slice(0, i + 1).join("/"))),
+    ),
+  );
+  $("dirs").replaceChildren(new Option("移動…", ""));
+  for (const dir of r.Dirs || []) $("dirs").add(new Option(dir + "/", dir));
+  $("dirs").disabled = !r.Dirs?.length;
+}
+$("dirs").onchange = (e) => {
+  if (e.target.value) navigate((cwd ? cwd + "/" : "") + e.target.value);
+};
+let nextQuery,
+  checked = 0,
+  warnings = [],
+  batch = 200,
+  fileMiB = 1;
+function update(delay = 0, refresh = false, continuation = null) {
+  $("more").hidden = true;
+  clearTimeout(timer);
+  controller?.abort();
+  const id = ++generation;
+  timer = setTimeout(async () => {
+    controller = new AbortController();
+    const query = continuation || {
+      Batch: batch,
+      FileMiB: fileMiB,
+      Cwd: cwd,
+      Filter: $("filter").value,
+      Sort: $("sort").value,
+      Reverse: pressed("reverse"),
+      Grep: $("grep").value,
+      Regex: pressed("regex"),
+      Case: pressed("exact"),
+      Before: +$("before").value,
+      After: +$("after").value,
+      Refresh: refresh,
+      Exploration: exploration,
+    };
+    $("notice").hidden = true;
+    $("count").textContent = "読込中…";
+    try {
+      const r = await post("/view", query, controller.signal);
+      if (id !== generation) return;
+      initial = r.Initial;
+      displayedExploration = query.Exploration;
+      $("settings").disabled = false;
+      $("scopeOptions").hidden = !initial;
+      $("settings").title = initial
+        ? "このタブの探索条件を変更"
+        : "表示件数と単体上限を変更";
+      $("settings").textContent = displayedExploration?.NoIgnore
+        ? "探索設定 · ignore オフ"
+        : "探索設定";
+      breadcrumbs(r);
+      if (!continuation) {
+        checked = 0;
+        warnings = [];
+      }
+      checked += r.Checked;
+      warnings = warnings.concat(r.Warnings || []);
+      nextQuery = r.Next
+        ? { ...query, Offset: r.Next, Generation: r.Generation, Refresh: false }
+        : null;
+      $("more").hidden = !nextQuery;
+      render(r.Docs, Boolean(continuation));
+      $("count").textContent = docs.length + " 表示 / " + r.Total + " 候補";
+      $("hits").textContent = marks.length + " 件";
+      $("warnings").hidden = !warnings.length;
+      $("warnings").textContent = "注意 " + warnings.length;
+      $("warnings").onclick = () => show(warnings.join("\n"));
+      if (r.Limit || checked < r.Total) {
+        $("notice").hidden = false;
+        $("notice").textContent =
+          (r.Limit ? "今回の上限 " + r.Limit + "　" : "") +
+          "確認済み " +
+          checked +
+          " / " +
+          r.Total +
+          "　未検索 " +
+          (r.Next ? r.Total - r.Next : 0) +
+          "　スキップ " +
+          ((r.Next || r.Total) - checked);
+      }
+    } catch (err) {
+      if (id !== generation) return;
+      $("notice").hidden = false;
+      $("notice").textContent = err.message;
+      $("count").textContent = "直前の結果";
+    }
+  }, delay);
+}
+for (const id of ["filter", "grep", "before", "after", "both", "sort"]) {
+  $(id).oninput = () => {
+    if (id === "both") $("before").value = $("after").value = $("both").value;
+    if (id === "before" || id === "after")
+      $("both").value =
+        $("before").value === $("after").value ? $("before").value : "";
+    update(160);
+  };
+}
+for (const id of ["regex", "exact", "reverse", "wrap"]) {
+  $(id).onclick = () => {
+    $(id).ariaPressed = String(!pressed(id));
+    if (id === "wrap") {
+      view.classList.toggle("nowrap", !pressed(id));
+      jump(current, line);
+      return;
+    }
+    if (id === "reverse") $("reverse").textContent = pressed(id) ? "↓" : "↑";
+    update();
+  };
+}
+$("toggle").onclick = () => {
+  const side = document.querySelector("aside");
+  side.hidden = !side.hidden;
+};
+$("refresh").onclick = () => update(0, true);
+
+let lastPath;
+$("more").onclick = () => update(0, false, nextQuery);
+function read(d, start, end) {
+  return post("/range", {
+    Path: d.Path,
+    Version: d.Version,
+    Start: start,
+    End: end,
+    Exploration: displayedExploration,
+  });
+}
+function render(next, append) {
+  append = append && docs.length > 0;
+  lastPath = docs[current]?.Path ?? lastPath;
+  const oldLine = line;
+  if (!append) {
+    docs = [];
+    sections = [];
+    activeHit = -1;
+    list.replaceChildren();
+    view.replaceChildren();
+  }
+  const deferLayout =
+    append || next.reduce((sum, d) => sum + d.Count, 0) > 1500;
+  for (const d of next) {
+    const i = docs.length;
+    docs.push(d);
+    const rel = d.Path.slice(cwd ? cwd.length + 1 : 0);
+    const entry = button(rel, () => jump(i));
+    entry.title = d.Path;
+    list.append(entry);
+    const section = sectionFor(d, i, rel, deferLayout, read, show);
+    sections.push(section);
+    view.append(section);
+  }
+  marks = [...view.querySelectorAll("mark")];
+  if (append) return;
+  view.scrollLeft = 0;
+  const idx = docs.findIndex((d) => d.Path === lastPath);
+  if (!docs.length) {
+    view.append(node("p", "該当するファイルはありません"));
+    $("location").textContent = "";
+    return;
+  }
+  jump(Math.max(0, idx), idx < 0 ? 0 : oldLine);
+}
+let viewport = 0;
+function follow(i) {
+  list.children[viewport]?.classList.remove("active");
+  viewport = i;
+  const entry = list.children[i];
+  entry.classList.add("active");
+  const rect = entry.getBoundingClientRect(),
+    box = list.getBoundingClientRect();
+  if (rect.top < box.top || rect.bottom > box.bottom)
+    entry.scrollIntoView({ block: "nearest" });
+}
+function select(i, row) {
+  follow(i);
+  selected?.classList.remove("current");
+  current = i;
+  selected = row;
+  line = +(row?.dataset.line || 1);
+  row?.classList.add("current");
+  $("location").textContent = docs[i].Path + ":" + line;
+  $("location").title = $("location").textContent;
+}
+let alignedTop = -1;
+function align(el) {
+  view.scrollTop +=
+    el.getBoundingClientRect().top - view.getBoundingClientRect().top - 44;
+}
+function jump(i, target = 0) {
+  const section = sections[i];
+  if (!section) return;
+  let row = section.querySelector(".line");
+  if (target) {
+    for (const candidate of section.querySelectorAll(".line")) {
+      if (
+        Math.abs(+candidate.dataset.line - target) <
+        Math.abs(+row.dataset.line - target)
+      )
+        row = candidate;
+    }
+  }
+  select(i, row);
+  if (target && row) align(row);
+  else view.scrollTop = section.offsetTop;
+  alignedTop = view.scrollTop;
+}
+view.onclick = (e) => {
+  const row = e.target.closest(".line");
+  if (row && getSelection().isCollapsed)
+    select(+row.parentNode.dataset.index, row);
+};
+view.onscroll = () => {
+  if (view.scrollTop === alignedTop) return;
+  alignedTop = -1;
+  const i = sections.findLastIndex((s) => s.offsetTop <= view.scrollTop + 1);
+  if (i < 0) return;
+  if (i !== viewport) follow(i);
+};
+function match(delta) {
+  if (!marks.length) return;
+  marks[activeHit]?.classList.remove("active");
+  if (activeHit < 0) activeHit = delta > 0 ? -1 : 0;
+  activeHit = (activeHit + delta + marks.length) % marks.length;
+  const mark = marks[activeHit];
+  mark.classList.add("active");
+  const row = mark.closest(".line");
+  select(+row.parentNode.dataset.index, row);
+  align(mark);
+  mark.scrollIntoView({ block: "nearest", inline: "nearest" });
+  alignedTop = view.scrollTop;
+  $("hits").textContent = activeHit + 1 + "/" + marks.length;
+}
+$("back").onclick = () => jump(viewport - 1);
+$("forward").onclick = () => jump(viewport + 1);
+$("next").onclick = () => match(1);
+$("prev").onclick = () => match(-1);
+
+document.addEventListener("copy", (e) => {
+  if (document.activeElement.matches("input,textarea")) return;
+  const parts = groups(view, docs);
+  if (!parts.length) return;
+  e.clipboardData.setData("text/plain", format(parts, "raw"));
+  e.preventDefault();
+});
+async function copy(mode, all = false) {
+  if (!docs.length) return;
+  const d = docs[current];
+  const parts = groups(view, docs, all);
+  if (!parts.length && !all)
+    parts.push({
+      path: d.Path,
+      start: line,
+      end: line,
+      lines: [selected?.querySelector("code").textContent || ""],
+    });
+  const text =
+    mode === "path"
+      ? d.Path
+      : mode === "paths"
+        ? docs.map((d) => d.Path).join("\n")
+        : format(parts, mode);
+  try {
+    await navigator.clipboard.writeText(text);
+    toast("コピーしました");
+  } catch (err) {
+    show(err.message);
+  }
+}
+for (const id of ["path", "pos", "raw", "md"]) {
+  $(id).onmousedown = (e) => e.preventDefault();
+  $(id).onclick = () => copy(id);
+}
+$("bulk").onchange = (e) => {
+  copy(e.target.value, true);
+  e.target.selectedIndex = 0;
+};
+for (const id of ["edit", "open"])
+  $(id).onclick = async () => {
+    if (!docs[current]) return;
+    try {
+      await post("/action", {
+        Command: id,
+        Exploration: displayedExploration,
+        Path: docs[current].Path,
+        Line: line,
+      });
+    } catch (err) {
+      show(err.message);
+    }
+  };
+document.addEventListener("keydown", (e) => {
+  if (
+    e.isComposing ||
+    e.keyCode === 229 ||
+    e.metaKey ||
+    e.ctrlKey ||
+    e.altKey ||
+    document.querySelector("dialog[open]")
+  )
+    return;
+  if (e.key === "Escape") {
+    view.focus();
+    return;
+  }
+  if (e.target.matches("input,select,textarea") || e.target.isContentEditable)
+    return;
+  switch (e.key) {
+    case "f":
+      $("filter").focus();
+      break;
+    case "/":
+      $("grep").focus();
+      break;
+    case "j":
+    case "k":
+      view.scrollBy(0, e.key === "j" ? 80 : -80);
+      break;
+    case "J":
+    case "K":
+      jump(viewport + (e.key === "J" ? 1 : -1));
+      break;
+    case "n":
+    case "N":
+      match(e.key === "n" ? 1 : -1);
+      break;
+    case "+":
+    case "-":
+      for (const id of ["before", "after"])
+        $(id).value = Math.max(0, +$(id).value + (e.key === "+" ? 1 : -1));
+      $("before").oninput();
+      break;
+    case "e":
+      $("edit").click();
+      break;
+    case "o":
+      $("open").click();
+      break;
+    case "y":
+      copy("pos");
+      break;
+    case "?":
+      $("help").click();
+      break;
+    default:
+      return;
+  }
+  e.preventDefault();
+});
+update();

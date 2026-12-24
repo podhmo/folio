@@ -1,0 +1,103 @@
+package main
+
+import (
+	"encoding/json"
+	"io/fs"
+	"log"
+	"net/http"
+	"os/exec"
+	"path/filepath"
+	"strconv"
+	"strings"
+)
+
+type app struct {
+	*catalog
+	host     string
+	commands map[string][]string
+}
+type action struct {
+	Path, Command string
+	Line          int
+	Exploration   *exploration
+}
+
+func (a *app) command(req action) (*exec.Cmd, error) {
+	template := a.commands[req.Command]
+	if len(template) == 0 || req.Line < 1 {
+		return nil, fs.ErrPermission
+	}
+	idx, err := a.index(req.Exploration, false)
+	if err != nil || !idx.allowed[req.Path] {
+		return nil, fs.ErrPermission
+	}
+	abs := filepath.Join(a.root.Name(), req.Path)
+	real, err := filepath.EvalSymlinks(abs)
+	if err != nil || real != abs {
+		return nil, fs.ErrPermission
+	}
+	info, err := a.root.Lstat(req.Path)
+	if err != nil || !info.Mode().IsRegular() {
+		return nil, fs.ErrPermission
+	}
+	replace := strings.NewReplacer("{path}", abs, "{line}", strconv.Itoa(req.Line), "{column}", "1")
+	args := []string{}
+	for _, s := range template[1:] {
+		args = append(args, replace.Replace(s))
+	}
+	return exec.Command(template[0], args...), nil
+}
+
+func (a *app) handler() http.Handler {
+	mux := http.NewServeMux()
+	web, _ := fs.Sub(assets, "web")
+	mux.Handle("GET /", http.FileServerFS(web))
+	mux.HandleFunc("POST /range", a.expand)
+	mux.HandleFunc("POST /view", func(w http.ResponseWriter, r *http.Request) {
+		var q query
+		if err := json.NewDecoder(r.Body).Decode(&q); err != nil {
+			http.Error(w, err.Error(), 400)
+			return
+		}
+		result, err := a.view(r.Context(), q)
+		if err != nil {
+			http.Error(w, err.Error(), 400)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		json.NewEncoder(w).Encode(result)
+	})
+	mux.HandleFunc("POST /action", func(w http.ResponseWriter, r *http.Request) {
+		var req action
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+			http.Error(w, err.Error(), 400)
+			return
+		}
+		cmd, err := a.command(req)
+		if err != nil {
+			http.Error(w, err.Error(), 403)
+			return
+		}
+		if err := cmd.Start(); err != nil {
+			http.Error(w, err.Error(), 500)
+			return
+		}
+		go func() {
+			if err := cmd.Wait(); err != nil {
+				log.Print(err)
+			}
+		}()
+		w.WriteHeader(204)
+	})
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Security-Policy", "default-src 'self'; frame-ancestors 'none'; object-src 'none'; base-uri 'none'")
+		w.Header().Set("X-Content-Type-Options", "nosniff")
+		w.Header().Set("Cache-Control", "no-store")
+		if r.Host != a.host || (r.Method == "POST" && (r.Header.Get("Origin") != "http://"+a.host || r.Header.Get("X-Folio") != "1")) {
+			http.Error(w, "forbidden", 403)
+			return
+		}
+		r.Body = http.MaxBytesReader(w, r.Body, 64<<10)
+		mux.ServeHTTP(w, r)
+	})
+}

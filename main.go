@@ -1,0 +1,90 @@
+package main
+
+import (
+	"bufio"
+	"embed"
+	"encoding/json"
+	"flag"
+	"fmt"
+	"log"
+	"net"
+	"net/http"
+	"os"
+	"os/exec"
+	"runtime"
+	"strconv"
+	"time"
+)
+
+//go:embed web
+var assets embed.FS
+
+func main() {
+	port := flag.Int("port", 0, "loopback port")
+	headless := flag.Bool("no-browser", false, "print URL only")
+	defaults := flag.Bool("default-excludes", true, "skip .git and node_modules directories")
+	var exclude []string
+	flag.Func("exclude-dir", "prune directory name or ./relative/path (repeatable)", func(s string) error {
+		if _, err := exclusion(s); err != nil {
+			return err
+		}
+		exclude = append(exclude, s)
+		return nil
+	})
+	editor := flag.String("edit", `["code","--goto","{path}:{line}:{column}"]`, "editor argv (JSON)")
+	opener := "xdg-open"
+	if runtime.GOOS == "darwin" {
+		opener = "open"
+	}
+	flag.Parse()
+	if *defaults {
+		exclude = append(exclude, ".git", "node_modules")
+	}
+	var args []string
+	if flag.NArg() > 0 {
+		args = flag.Args()
+	}
+	fromStdin := len(args) == 1 && args[0] == "-"
+	if fromStdin {
+		args = []string{}
+		scan := bufio.NewScanner(os.Stdin)
+		for scan.Scan() {
+			if scan.Text() != "" {
+				args = append(args, scan.Text())
+			}
+		}
+		if err := scan.Err(); err != nil {
+			log.Fatal(err)
+		}
+	}
+	c, err := source(args, exclude, fromStdin)
+	if err != nil {
+		log.Fatal(err)
+	}
+	defer c.root.Close()
+	if c.explicit == nil {
+		if _, err := exec.LookPath("rg"); err != nil {
+			log.Fatal("ripgrep (rg) をインストールしてください (brew install ripgrep / apt install ripgrep)")
+		}
+	}
+	var edit []string
+	if json.Unmarshal([]byte(*editor), &edit) != nil || len(edit) == 0 {
+		log.Fatal("--edit requires a JSON array of arguments")
+	}
+	ln, err := net.Listen("tcp", "127.0.0.1:"+strconv.Itoa(*port))
+	if err != nil {
+		log.Fatal(err)
+	}
+	a := app{c, ln.Addr().String(), map[string][]string{"open": {opener, "{path}"}, "edit": edit}}
+	url := "http://" + a.host + "/"
+	fmt.Fprintln(os.Stderr, url)
+	if !*headless {
+		go func() {
+			if err := exec.Command(opener, url).Run(); err != nil {
+				log.Print(err)
+			}
+		}()
+	}
+	server := http.Server{Handler: a.handler(), ReadHeaderTimeout: 5 * time.Second}
+	log.Fatal(server.Serve(ln))
+}
