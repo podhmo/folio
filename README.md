@@ -90,6 +90,28 @@ curl -fsS http://127.0.0.1:8080/reload \
 
 `cwd` は通知元の基準です。タブの閲覧ディレクトリは変わりません。対象外の `cwd` はバッチ全体を無視します。保存後の新しい相対パスも通知できます。たとえば `docs/notes/today.md` を新しく作ったら `{"cwd":"docs","paths":["notes/today.md"]}` を送ります。`paths` 内の絶対パス、`..`、範囲外や探索設定で除外されたファイルは無視し、重複をまとめます。`202 Accepted` は通知の受理を示し、個別の存在や描画の完了は返しません。接続中の該当タブだけに届きます。通知は保存しません。認証失敗は `403`、不正なバッチは `400` です。
 
+### エージェントから保存後に通知する
+
+[folio-reload](skills/folio-reload/SKILL.md) はファイル編集後にエージェントから folio に変更パスを送るスキルです。このリポジトリでは `.agents/skills/folio-reload` から正本の `skills/folio-reload` にリンクしています。通知には Python 3 の標準ライブラリを使います。
+
+folio とエージェントが同じマシン・作業ツリーを使う例です。空いているポートを指定し、同じシェルから両方を起動します。
+
+```sh
+export FOLIO_PORT=8080
+export FOLIO_RELOAD_TOKEN="$(openssl rand -hex 32)"
+folio --port "$FOLIO_PORT" . &
+codex
+```
+
+閲覧タブを開いて、たとえば「`$folio-reload` を使って README.md を更新し、保存後に通知して」と依頼します。監視はオフでも利用できます。スキルは保存の区切りでエージェントが呼び出します。すべての保存を自動検出したい場合は監視を使ってください。
+
+別のプロジェクトで使う場合は、そのプロジェクトのルートで次のようにリンクを作成します。`/path/to/folio` は手元の clone 先に置き換えてください。
+
+```sh
+mkdir -p .agents/skills
+ln -s /path/to/folio/skills/folio-reload .agents/skills/folio-reload
+```
+
 ## Git の変更ファイルを読む
 
 信頼できる作業ツリー内で `folio .` を起動し、パス欄の右の「全ファイル」を「Git 変更すべて」に切り替えます。例えばパスを `.go$`、grep を `^func ` にすると、変更のある Go ファイルの関数宣言をまとめて読めます。Git コマンドが必要なのはこの絞り込みを使うときだけです。

@@ -4,7 +4,9 @@ import os
 from pathlib import Path
 import shutil
 import subprocess
+import sys
 import tempfile
+from urllib.parse import urlsplit
 from urllib.request import Request, urlopen
 
 from playwright.sync_api import expect, sync_playwright
@@ -135,6 +137,31 @@ def check(browser, root, url):
     expect(tab.locator("code")).to_have_text(["found by API"])
     api.write_text("second API request")
     notify(reports, "api.md")
+    expect(tab.locator("code")).to_have_text(["second API request"])
+
+    # Exercise the repository skill through the discovery symlink, with watch off.
+    script = Path.cwd() / ".agents/skills/folio-reload/scripts/notify.py"
+
+    def skill(*paths):
+        subprocess.run(
+            [sys.executable, "-I", script, "--cwd", reports, "--", *paths],
+            cwd=root, check=True,
+            env={**os.environ, "FOLIO_PORT": str(urlsplit(url).port),
+                 "FOLIO_RELOAD_TOKEN": "test-secret"},
+        )
+
+    note = reports / "読み方 メモ.md"
+    note.write_text("created by agent")
+    api.write_text("also edited")
+    skill(note.name, api.name, note.name)
+    expect(tab.locator("code")).to_have_text(["also edited", "created by agent"])
+    renamed = reports / "-renamed.md"
+    note.rename(renamed)
+    skill(note.name, renamed.name)
+    expect(tab.locator("code")).to_have_text(["created by agent", "also edited"])
+    renamed.unlink()
+    api.write_text("second API request")
+    skill(renamed.name, api.name)
     expect(tab.locator("code")).to_have_text(["second API request"])
 
     # Watch an initially empty folder and a folder that does not exist yet.
