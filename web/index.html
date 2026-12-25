@@ -92,6 +92,7 @@
         <input
           class="grow"
           id="grep"
+          aria-keyshortcuts="g"
           placeholder="本文を検索　例　^func "
           autocomplete="off"
         />
@@ -125,6 +126,38 @@
       </aside>
       <article id="view" tabindex="0"></article>
     </main>
+    <div id="findBar" role="search" aria-label="ページ内検索" hidden>
+      <label for="findText">ページ内検索</label>
+      <input
+        id="findText"
+        maxlength="4096"
+        aria-keyshortcuts="/"
+        autocomplete="off"
+        placeholder="開いている本文から検索"
+      />
+      <span id="findCount" role="status"></span>
+      <button
+        id="findPrev"
+        title="前の一致 (Shift+Enter)"
+        aria-label="ページ内の前の一致"
+      >
+        ↑
+      </button>
+      <button
+        id="findNext"
+        title="次の一致 (Enter)"
+        aria-label="ページ内の次の一致"
+      >
+        ↓
+      </button>
+      <button
+        id="findClose"
+        title="閉じる (Esc)"
+        aria-label="ページ内検索を閉じる"
+      >
+        ×
+      </button>
+    </div>
     <footer class="bar">
       <button id="warnings" hidden></button>
       <span id="location" class="grow"></span>

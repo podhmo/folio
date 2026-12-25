@@ -123,7 +123,7 @@ export function appendChunks(
   section,
   d,
   start,
-  { saved, remember, read, report, runs },
+  { saved, remember, read, report, runs, onExpand },
 ) {
   const expanded = saved.forDocument(d);
   let gaps = 0,
@@ -156,6 +156,7 @@ export function appendChunks(
           const fragment = rows(d, chunk);
           buttonForGap(fragment, chunk.End, end);
           el.replaceWith(blocks(fragment));
+          onExpand();
         } catch (error) {
           if (el.isConnected) report(error.message);
           el.disabled = false;

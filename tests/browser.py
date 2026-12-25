@@ -10,6 +10,52 @@ import tempfile
 from playwright.sync_api import expect, sync_playwright
 
 
+def check_page_search(page):
+    page.keyboard.press("Escape")
+    page.keyboard.press("n")
+    expect(page.locator("#hits")).to_have_text("1/2")
+    page.keyboard.press("z")
+    page.keyboard.press("/")
+    expect(page.locator("header")).to_be_hidden()
+    field = page.locator("#findText")
+    expect(field).to_be_focused()
+    count = page.locator("#findCount")
+    def highlighted():
+        return page.evaluate("String([...CSS.highlights.get('page-match')][0])")
+    field.fill("C W")
+    expect(count).to_have_text("1/1")
+    assert highlighted() == "c W"  # crosses the grep mark boundary
+    expect(page.locator("#hits")).to_have_text("1/2")
+    field.fill("string")
+    expect(count).to_have_text("1/4")
+    page.keyboard.press("Shift+Enter")
+    expect(count).to_have_text("4/4")
+    page.keyboard.press("Enter")
+    expect(count).to_have_text("1/4")
+    field.fill("[")
+    expect(count).to_have_text("1/1")
+    field.fill("Fields")
+    expect(count).to_have_text("0 件")
+    page.locator(".gap").nth(1).click()
+    expect(count).to_have_text("1/1")
+    assert highlighted() == "Fields"
+    page.click("h2 .fold")
+    expect(count).to_have_text("0 件")
+    page.click("h2 .fold")
+    expect(count).to_have_text("1/1")
+    field.focus()
+    page.keyboard.press("Escape")
+    expect(page.locator("#findBar")).to_be_hidden()
+    expect(page.locator("header")).to_be_hidden()
+    assert not page.evaluate("CSS.highlights.has('page-match')")
+    expect(page.locator("#grep")).to_have_value("^func ")
+    expect(page.locator("#hits")).to_have_text("2 件")
+    page.keyboard.press("Escape")
+    with page.expect_response("**/view"):
+        page.click("#collapse")
+    expect(page.locator("code")).to_have_count(2)
+
+
 def check(page, record, sample):
     def fill(name, value):
         with page.expect_response("**/view"):
@@ -35,6 +81,7 @@ def check(page, record, sample):
     fill("both", "0")
     fill("grep", "^func ")
     expect(page.locator("mark")).to_have_count(2)
+    check_page_search(page)
     # Split a single grep result at a file-relative line boundary.
     page.click("#settings")
     page.fill("#rows", "1")
@@ -342,6 +389,11 @@ def check_interrupted_render(page, sample):
     expect(page.locator("code")).to_have_count(12000)
     assert page.evaluate("window.seen") == [3, 12000]
     expect(page.locator("code").last).to_have_text("last line")
+    page.keyboard.press("Escape")
+    page.keyboard.press("/")
+    page.fill("#findText", "last line")
+    expect(page.locator("code").last).to_be_in_viewport()
+    page.keyboard.press("Escape")
     page.evaluate("delete window.scheduler")
 
 
@@ -442,7 +494,7 @@ def check_viewport(page, sample):
     page.keyboard.press("z")
     page.keyboard.press("b")
     expect(page.locator("#sidebar")).to_be_visible()
-    for key, field in [("/", "#grep"), ("f", "#filter")]:
+    for key, field in [("g", "#grep"), ("f", "#filter")]:
         page.keyboard.press("z")
         page.keyboard.press(key)
         expect(page.locator(field)).to_be_focused()

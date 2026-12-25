@@ -1,3 +1,4 @@
+import { pageSearch } from "./find.js";
 import { liveUpdates } from "./live.js";
 import { previews } from "./previews.js";
 import { capture, restore, captureMatch, findMatch } from "./position.js";
@@ -16,6 +17,7 @@ import {
 const $ = (id) => document.getElementById(id);
 const view = $("view"),
   list = $("list");
+const find = pageSearch(view);
 function pressed(id) {
   return $(id).ariaPressed === "true";
 }
@@ -46,7 +48,8 @@ function show(text, name = "注意") {
 $("close").onclick = () => document.querySelector("dialog").close();
 $("help").onclick = () =>
   show(
-    `f  パス     /  grep     Esc  閲覧に戻る
+    `f  パス     g  grep     Esc  閲覧に戻る
+/  ページ内検索    Enter / Shift+Enter  次・前の一致
 b  目次を開閉    z  本文のみ表示／解除（Esc でも解除）
 j / k  上下スクロール    J / K  次・前のファイル
 n / N  次・前の一致      + / -  前後行を増減
@@ -388,6 +391,7 @@ function read(d, start, end) {
 }
 const saved = new Expansions();
 const gapActions = {
+  onExpand: find.refresh,
   saved,
   read,
   report: show,
@@ -406,6 +410,23 @@ function reflow(change) {
   change();
   restore(view, docs, sections, anchor);
   syncViewport();
+  // Offscreen blocks may exchange estimated and measured heights after layout.
+  // Only correct the same reading position, never undo a subsequent navigation.
+  const recorded = readingAnchor;
+  const top = view.scrollTop;
+  requestAnimationFrame(() =>
+    requestAnimationFrame(() => {
+      if (
+        readingAnchor === recorded &&
+        view.scrollTop === top &&
+        anchor &&
+        view.scrollLeft === anchor.left
+      ) {
+        restore(view, docs, sections, anchor);
+        syncViewport();
+      }
+    }),
+  );
 }
 
 // File folds belong to this tab and path, independent of query and content revision.
@@ -439,6 +460,7 @@ function toggleFold(section) {
 }
 
 function collectMarks() {
+  find.refresh();
   marks = [...view.querySelectorAll("section:not(.folded) mark")];
   const hidden = docs.reduce(
     (n, d) => n + (folded.has(d.Path) ? d.Hits : 0),
@@ -768,6 +790,7 @@ document.addEventListener("keydown", (e) => {
   )
     return;
   if (e.key === "Escape") {
+    if (find.close()) return;
     setTextOnly(false);
     view.focus();
     return;
@@ -776,7 +799,10 @@ document.addEventListener("keydown", (e) => {
     return;
   switch (e.key) {
     case "z":
-      if (!e.repeat) setTextOnly(!textOnly());
+      if (!e.repeat) {
+        find.close();
+        setTextOnly(!textOnly());
+      }
       break;
     case "b":
       if (e.repeat) break;
@@ -786,8 +812,11 @@ document.addEventListener("keydown", (e) => {
       }
       $("toggle").click();
       break;
-    case "f":
     case "/":
+      find.open();
+      break;
+    case "f":
+    case "g":
       setTextOnly(false);
       $(e.key === "f" ? "filter" : "grep").focus();
       break;
