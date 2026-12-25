@@ -53,7 +53,7 @@ folio --default-excludes=false --exclude-dir .git .
 
 ### ネイティブの窓で読む（試作）
 
-`folio --gui .` は同じ本文をブラウザの代わりに [mygo](https://mygo.egoist.dev/) の窓に表示します。Linux では GTK 4.14 以上が必要です。パス条件、grep、展開、折りたたみ、コピー、エディタ、ファイル監視に対応し、並べ替え、Git の絞り込み、ディレクトリ移動、画像表示、探索設定は未対応です。
+`folio --gui .` は同じ本文をブラウザの代わりに [mygo](https://mygo.egoist.dev/) の窓に表示します。Linux では GTK 4.14 以上が必要です。パス条件、grep、展開、折りたたみ、コピー、エディタ、ファイル監視に対応し、並べ替え、Git の絞り込み、ディレクトリ移動、画像表示、探索設定は未対応です。ブラウザ版との比較は[評価レポート](docs/mygo-spike/README.md)にあります。
 
 ## 閲覧中に探索条件を変える
 
