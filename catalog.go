@@ -170,29 +170,9 @@ func (c *catalog) viewIndex(ctx context.Context, requested *exploration, refresh
 		c.recent = slices.Delete(c.recent, i, i+1)
 		break
 	}
-	names := c.explicit
-	var warnings []string
-	if names == nil {
-		args, err := enumeration(opts)
-		if err != nil {
-			return nil, err
-		}
-		cmd := exec.Command("rg", args...)
-		cmd.Dir = c.root.Name()
-		var stderr bytes.Buffer
-		cmd.Stderr = &stderr
-		data, err := cmd.Output()
-		if err != nil {
-			if cmd.ProcessState == nil {
-				return nil, fmt.Errorf("ripgrep (rg) をインストールしてください: %w", err)
-			}
-			if stderr.Len() > 0 {
-				warnings = append(warnings, stderr.String())
-			} else if cmd.ProcessState.ExitCode() != 1 {
-				return nil, err
-			}
-		}
-		names = strings.Split(strings.TrimSuffix(string(data), "\x00"), "\x00")
+	names, warnings, err := c.enumerate(ctx, opts)
+	if err != nil {
+		return nil, err
 	}
 	var files []file
 	allowed := map[string]bool{}
@@ -220,6 +200,35 @@ func (c *catalog) viewIndex(ctx context.Context, requested *exploration, refresh
 	idx := &snapshot{generation: c.generation, options: opts, files: files, warnings: warnings, allowed: allowed}
 	c.recent = append([]*snapshot{idx}, c.recent[:min(2, len(c.recent))]...)
 	return idx, nil
+}
+
+// Share traversal rules with discovery without changing paging generations.
+func (c *catalog) enumerate(ctx context.Context, opts exploration) ([]string, []string, error) {
+	names := c.explicit
+	var warnings []string
+	if names == nil {
+		args, err := enumeration(opts)
+		if err != nil {
+			return nil, nil, err
+		}
+		cmd := exec.CommandContext(ctx, "rg", args...)
+		cmd.Dir = c.root.Name()
+		var stderr bytes.Buffer
+		cmd.Stderr = &stderr
+		data, err := cmd.Output()
+		if err != nil {
+			if cmd.ProcessState == nil {
+				return nil, nil, fmt.Errorf("ripgrep (rg) をインストールしてください: %w", err)
+			}
+			if stderr.Len() > 0 {
+				warnings = append(warnings, stderr.String())
+			} else if cmd.ProcessState.ExitCode() != 1 {
+				return nil, nil, err
+			}
+		}
+		names = strings.Split(strings.TrimSuffix(string(data), "\x00"), "\x00")
+	}
+	return names, warnings, nil
 }
 
 func source(paths, exclude []string, fromStdin bool) (*catalog, error) {

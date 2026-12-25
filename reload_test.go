@@ -39,7 +39,7 @@ func TestReloadScope(t *testing.T) {
 	}
 	a := app{catalog: c, host: "127.0.0.1:2233"}
 	handler := a.handler()
-	sub := &subscription{allowed: map[string]bool{"docs/a.md": true}, pending: map[string]bool{}, wake: make(chan struct{}, 1)}
+	sub := &subscription{accept: eventRequest{Cwd: "docs", Filter: ".md$"}.matcher(nil), pending: map[string]bool{}, wake: make(chan struct{}, 1)}
 	c.updates.subs = map[*subscription]bool{sub: true}
 	call := func(endpoint, body, token, origin string, want int) {
 		t.Helper()
@@ -69,7 +69,7 @@ func TestReloadScope(t *testing.T) {
 		t.Fatal(sub.pending)
 	}
 	call("/reload", body, "secret", "", 202)
-	if !reflect.DeepEqual(sub.pending, sub.allowed) || len(sub.wake) != 1 {
+	if !reflect.DeepEqual(sub.pending, map[string]bool{"docs/a.md": true}) || len(sub.wake) != 1 {
 		t.Fatal(sub.pending)
 	}
 }

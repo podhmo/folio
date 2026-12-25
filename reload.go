@@ -4,7 +4,6 @@ import (
 	"crypto/subtle"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"io"
 	"io/fs"
 	"maps"
@@ -28,7 +27,7 @@ type updates struct {
 }
 
 type subscription struct {
-	allowed map[string]bool
+	accept  func(string) bool
 	wake    chan struct{}
 	pending map[string]bool
 }
@@ -38,7 +37,7 @@ func (u *updates) publish(paths []string) {
 	defer u.mu.Unlock()
 	for sub := range u.subs {
 		for _, p := range paths {
-			if sub.allowed[p] {
+			if sub.accept(p) {
 				sub.pending[p] = true
 			}
 		}
@@ -115,35 +114,6 @@ type eventRequest struct {
 	Cwd, Filter, Watch string
 }
 
-// Watch parents so atomic replacement and recreation of an indexed file work.
-func (c *catalog) watch(mode string, allowed map[string]bool) (*fsnotify.Watcher, map[string]bool, error) {
-	paths := map[string]bool{}
-	dirs := map[string]bool{}
-	for p := range allowed {
-		if mode == "md" && !slices.Contains([]string{".md", ".markdown"}, strings.ToLower(filepath.Ext(p))) {
-			continue
-		}
-		paths[p] = true
-		dirs[filepath.Dir(p)] = true
-	}
-	if len(dirs) > 256 {
-		return nil, nil, fmt.Errorf("監視先が 256 ディレクトリを超えています。パスを絞ってください")
-	}
-	watcher, err := fsnotify.NewWatcher()
-	if err != nil {
-		return nil, nil, err
-	}
-	for dir := range dirs {
-		full := filepath.Join(c.root.Name(), dir)
-		real, err := filepath.EvalSymlinks(full)
-		if err != nil || real != full || watcher.Add(full) != nil {
-			watcher.Close()
-			return nil, nil, fmt.Errorf("監視できません: %s", dir)
-		}
-	}
-	return watcher, paths, nil
-}
-
 // One POST stream per interested tab. Use the same Origin and X-Folio checks
 // as /view. Each line is a complete JSON message, including the ready marker.
 func (c *catalog) events(w http.ResponseWriter, r *http.Request) {
@@ -157,10 +127,16 @@ func (c *catalog) events(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, err.Error(), 400)
 		return
 	}
-	s := &subscription{allowed: map[string]bool{}, wake: make(chan struct{}, 1), pending: map[string]bool{}}
-	files, _ := filter(idx.files, query{Cwd: req.Cwd, Filter: req.Filter})
-	for _, f := range files {
-		s.allowed[f.Path] = true
+	if req.Cwd != "" && !fs.ValidPath(req.Cwd) {
+		http.Error(w, "invalid cwd", 400)
+		return
+	}
+	s := &subscription{accept: req.matcher(c.explicit), wake: make(chan struct{}, 1), pending: map[string]bool{}}
+	known := map[string]bool{}
+	for path := range idx.allowed {
+		if s.accept(path) {
+			known[path] = true
+		}
 	}
 	u := &c.updates
 	u.mu.Lock()
@@ -172,15 +148,15 @@ func (c *catalog) events(w http.ResponseWriter, r *http.Request) {
 	defer func() { u.mu.Lock(); delete(u.subs, s); u.mu.Unlock() }()
 	var changes <-chan fsnotify.Event
 	var failures <-chan error
-	var watched map[string]bool
+	var watcher *treeWatch
 	if req.Watch != "" {
-		watcher, paths, err := c.watch(req.Watch, s.allowed)
+		watcher, err = c.watch(req, idx.options, s.accept)
 		if err != nil {
 			http.Error(w, err.Error(), 400)
 			return
 		}
 		defer watcher.Close()
-		changes, failures, watched = watcher.Events, watcher.Errors, paths
+		changes, failures = watcher.Events, watcher.Errors
 	}
 	w.Header().Set("Content-Type", "application/x-ndjson")
 	flush := http.NewResponseController(w)
@@ -200,18 +176,21 @@ func (c *catalog) events(w http.ResponseWriter, r *http.Request) {
 			if !ok {
 				return
 			}
-			path, err := filepath.Rel(c.root.Name(), e.Name)
-			if err != nil || !watched[path] || e.Op&(fsnotify.Write|fsnotify.Create|fsnotify.Remove|fsnotify.Rename) == 0 {
-				continue
+			if err := watcher.handle(e, known, pending); err != nil {
+				send(map[string]string{"error": err.Error()})
+				return
 			}
-			pending[path] = true
 		case <-s.wake:
 			u.mu.Lock()
 			maps.Copy(pending, s.pending)
 			clear(s.pending)
 			u.mu.Unlock()
 		case <-tick:
-			if !send(map[string]any{"paths": slices.Sorted(maps.Keys(pending))}) {
+			paths, err := c.discover(r.Context(), idx.options, known, pending)
+			if err != nil {
+				return
+			}
+			if len(paths) > 0 && !send(map[string]any{"paths": paths}) {
 				return
 			}
 			clear(pending)

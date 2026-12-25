@@ -84,6 +84,12 @@ export function liveUpdates(documents, reload, refresh, report) {
         for (const line of lines) {
           if (signal.aborted) return;
           const msg = JSON.parse(line);
+          if (msg.error) {
+            report(msg.error);
+            $("watch").value = "";
+            connect();
+            return;
+          }
           if (msg.ready) {
             $("watch").dataset.ready = "true";
             if (reconnecting) refresh();

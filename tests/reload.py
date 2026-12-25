@@ -94,6 +94,58 @@ def check(browser, root, url):
     c.route("**/events", disconnect, times=1)
     c.goto(url)
     expect(c.locator("code").last).to_have_text("updated while disconnected")
+    for tab in [a, b, c]:
+        tab.close()
+
+    # The API must discover files even when no filesystem watcher is running.
+    tab = browser.new_page()
+    tab.on("pageerror", lambda e: errors.append(e))
+    tab.goto(url)
+    expect(tab.locator("#watch")).to_have_attribute("data-ready", "true")
+    tab.fill("#filter", "^reports/ .md$")
+    expect(tab.locator("section")).to_have_count(0)
+    expect(tab.locator("#watch")).to_have_attribute("data-ready", "true")
+    reports = root / "reports"
+    reports.mkdir()
+    (reports / ".ignore").write_text("ignored.md\n")
+    api = reports / "api.md"
+    api.write_text("found by API")
+    notify("reports", "api.md", "api.md", "missing.md")
+    expect(tab.locator("code")).to_have_text(["found by API"])
+    api.write_text("second API request")
+    notify(reports, "api.md")
+    expect(tab.locator("code")).to_have_text(["second API request"])
+
+    # Watch an initially empty folder and a folder that does not exist yet.
+    empty = reports / "empty"
+    empty.mkdir()
+    if shutil.which("git"):
+        subprocess.run(["git", "init", "-q"], cwd=root, check=True)
+        tab.select_option("#git", "untracked")
+        expect(tab.locator("h2")).to_contain_text("未追跡")
+    tab.fill("#grep", "found")
+    expect(tab.locator("section")).to_have_count(0)
+    tab.select_option("#watch", "md")
+    expect(tab.locator("#watch")).to_have_attribute("data-ready", "true")
+    (empty / "note.md").write_text("found empty")
+    expect(tab.locator("code")).to_have_text(["found empty"])
+    nested = reports / "new" / "deep"
+    nested.mkdir(parents=True)
+    draft = nested / "draft.tmp"
+    draft.write_text("found nested")
+    new = nested / "next.md"
+    draft.replace(new)
+    expect(tab.locator("code")).to_have_text(["found empty", "found nested"])
+    new.write_text("found edited")
+    expect(tab.locator("code")).to_have_text(["found empty", "found edited"])
+    new.rename(reports / "a.md")
+    expect(tab.locator("code")).to_have_text(["found edited", "found empty"])
+    (reports / "noise.txt").write_text("found ignored")
+    (reports / "ignored.md").write_text("found ignored")
+    (reports / "node_modules").mkdir()
+    (reports / "node_modules/excluded.md").write_text("found ignored")
+    (reports / "z.md").write_text("found final")
+    expect(tab.locator("code")).to_have_text(["found edited", "found empty", "found final"])
     assert not errors, errors
 
 
