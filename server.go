@@ -53,6 +53,7 @@ func (a *app) handler() http.Handler {
 	web, _ := fs.Sub(assets, "web")
 	mux.Handle("GET /", http.FileServerFS(web))
 	mux.HandleFunc("POST /range", a.expand)
+	mux.HandleFunc("POST /thumbnail", a.thumbnail)
 	mux.HandleFunc("POST /view", func(w http.ResponseWriter, r *http.Request) {
 		var q query
 		if err := json.NewDecoder(r.Body).Decode(&q); err != nil {

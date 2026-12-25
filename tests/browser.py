@@ -401,6 +401,42 @@ def check_binary(page, sample):
     expect(page.locator("mark")).to_have_text("hello")
 
 
+def check_previews(page, sample):
+    album = sample / "album"
+    album.mkdir()
+    for i in range(15):
+        shutil.copyfile("docs/sample.png", album / f"{i:02}.png")
+    (album / "bad.png").write_bytes(b"\x89PNG\r\n\x1a\n")
+    (album / "video.mp4").write_bytes(b"\x00video")
+    requests = []
+    page.on("request", lambda req: requests.append(req.post_data_json["Path"])
+            if req.url.endswith("/thumbnail") else None)
+    page.reload()
+    expect(page.locator("section").first).to_be_visible()
+    with page.expect_response("**/view"):
+        page.click("#refresh")
+    page.fill("#filter", "^album/")
+    expect(page.locator(".binary")).to_have_count(17)
+    assert not requests
+    page.click("#images")
+    expect(page.locator(".preview")).to_have_count(16)
+    first = page.locator(".preview").first.locator("canvas")
+    expect(first).to_be_visible()
+    assert first.evaluate("el => el.width <= 960 && el.height <= 600 && el.getBoundingClientRect().height > 0")
+    assert "album/14.png" not in requests
+    page.locator("#list button").nth(14).click()
+    expect(page.locator(".preview").nth(14).locator("canvas")).to_be_visible()
+    expect(first).to_have_count(0)
+    expect(page.locator(".preview").last).to_contain_text("形式")
+    assert "album/video.mp4" not in requests
+    page.fill("#filter", "^album/00")
+    expect(page.locator(".preview")).to_have_count(1)
+    expect(first).to_be_visible()
+    page.click("#images")
+    expect(page.locator(".preview, canvas")).to_have_count(0)
+    expect(page.locator(".binary")).to_have_count(1)
+
+
 def check_git(page, sample):
     page.reload()
     expect(page.locator("section").first).to_be_visible()
@@ -461,6 +497,7 @@ with tempfile.TemporaryDirectory() as tmp, sync_playwright() as pw:
         check_long_file(page, sample)
         check_viewport(page, sample)
         check_binary(page, sample)
+        check_previews(page, sample)
         if shutil.which("git"):
             check_git(page, sample)
         assert not errors, errors

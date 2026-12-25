@@ -1,3 +1,4 @@
+import { previews } from "./previews.js";
 import { capture, restore, captureMatch, findMatch } from "./position.js";
 import { Expansions } from "./expansions.js";
 import { loadPages } from "./pages.js";
@@ -312,6 +313,21 @@ function reflow(change) {
   syncViewport();
 }
 
+const gallery = previews(view);
+$("images").onclick = () => {
+  const enabled = !pressed("images");
+  $("images").ariaPressed = String(enabled);
+  const anchor = sections.findLast((s) => s.offsetTop <= view.scrollTop + 1);
+  const offset = anchor && view.scrollTop - anchor.offsetTop;
+  if (enabled)
+    docs.forEach((d, i) => gallery.add(sections[i], d, displayedExploration));
+  else gallery.clear();
+  if (anchor)
+    view.scrollTop =
+      anchor.offsetTop + Math.min(offset, anchor.offsetHeight - 1);
+  syncViewport();
+};
+
 function updateHitCount() {
   $("hits").textContent =
     activeHit < 0 ? marks.length + " 件" : activeHit + 1 + "/" + marks.length;
@@ -337,6 +353,7 @@ function render(next, continuation, samePattern) {
     sections = [];
     activeHit = -1;
     list.replaceChildren();
+    gallery.clear();
     view.replaceChildren();
   }
   const deferLayout =
@@ -350,6 +367,7 @@ function render(next, continuation, samePattern) {
     if (d.BinaryBytes) entry.prepend(node("span", fileSize(d.BinaryBytes)));
     list.append(entry);
     const section = sectionFor(d, i, rel, deferLayout, gapsUI);
+    if (pressed("images")) gallery.add(section, d, displayedExploration);
     sections.push(section);
     view.append(section);
   }

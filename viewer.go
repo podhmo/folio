@@ -218,7 +218,10 @@ func (c *catalog) view(ctx context.Context, q query) (result, error) {
 		}
 		if length, ok := err.(binaryFile); ok {
 			if re == nil {
-				r.Docs = append(r.Docs, search.Document{Path: f.Path, BinaryBytes: int64(length), Change: changes[f.Path].label()})
+				r.Docs = append(r.Docs, search.Document{
+					Path: f.Path, BinaryBytes: int64(length), Change: changes[f.Path].label(),
+					Preview: previewable(data),
+				})
 			}
 			r.Checked++
 			continue
