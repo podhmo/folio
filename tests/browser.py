@@ -1,5 +1,6 @@
 """Optional smoke test. Run from repository root with Python Playwright and Chromium."""
 import json
+import os
 import pathlib
 import shutil
 import subprocess
@@ -481,6 +482,7 @@ with tempfile.TemporaryDirectory() as tmp, sync_playwright() as pw:
         f.write_text("func Extra() {}\n")
     server = subprocess.Popen(
         [binary, "--no-browser", "--edit", json.dumps(edit), "--exclude-dir", "cache", sample],
+        env={**os.environ, "XDG_CACHE_HOME": str(pathlib.Path(tmp) / "cache")},
         stderr=subprocess.PIPE, text=True,
     )
     try:

@@ -83,6 +83,16 @@ func (c *catalog) thumbnail(w http.ResponseWriter, r *http.Request) {
 	if r.Context().Err() != nil {
 		return
 	}
+	var key string
+	if c.thumbnails.limit > 0 {
+		key = thumbnailKey(data)
+		if cached := c.thumbnails.get(key); cached != nil {
+			w.Header().Set("Content-Type", "image/png")
+			w.Header().Set("X-Folio-Thumbnail", "hit")
+			w.Write(cached)
+			return
+		}
+	}
 	src, _, err := image.Decode(bytes.NewReader(data))
 	if err != nil {
 		http.Error(w, "画像をデコードできません", 415)
@@ -95,7 +105,19 @@ func (c *catalog) thumbnail(w http.ResponseWriter, r *http.Request) {
 	scale := min(1.0, 960.0/float64(bounds.Dx()), 600.0/float64(bounds.Dy()))
 	dst := image.NewRGBA(image.Rect(0, 0, max(1, int(float64(bounds.Dx())*scale)), max(1, int(float64(bounds.Dy())*scale))))
 	draw.ApproxBiLinear.Scale(dst, dst.Bounds(), src, bounds, draw.Src, nil)
-	w.Header().Set("Content-Type", "image/png")
+	var out bytes.Buffer
 	enc := png.Encoder{CompressionLevel: png.BestSpeed}
-	enc.Encode(w, dst)
+	if err := enc.Encode(&out, dst); err != nil {
+		http.Error(w, "画像を縮小できません", 500)
+		return
+	}
+	if r.Context().Err() != nil {
+		return
+	}
+	if key != "" {
+		c.thumbnails.put(key, out.Bytes())
+		w.Header().Set("X-Folio-Thumbnail", "miss")
+	}
+	w.Header().Set("Content-Type", "image/png")
+	w.Write(out.Bytes())
 }

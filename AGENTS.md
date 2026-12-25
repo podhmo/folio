@@ -3,7 +3,7 @@
 目的は未知のファイル群を条件変更しながら連続して読めること。選択は本文内の移動として扱い、表示する一群を保つ。コピーとエディタは常に元の行を基準にする。
 
 - Go 1.27 以上と rg を用意し、`go build .`、`go test -race ./...`、`go vet ./...`。サンプルは `go run . testdata/sample`。UI 変更時には可能なら `python tests/browser.py` と [試用手順](docs/manual-testing.md) を使う。
-- main.go は CLI、server.go は HTTP 境界と外部操作。catalog.go と filter.go は列挙・条件・順序、git.go は任意の Git 絞り込み。internal/search は一致と区間、viewer.go は表示計画、range.go は版を検査して展開する。thumbnail.go と web/previews.js は任意の画像表示を扱う。web/ は埋め込み UI。pages.js はページ再取得、expansions.js は手動展開、position.js は位置復元、selection.js は選択とコピーを扱う。変更後は再ビルドする。
+- main.go は CLI、server.go は HTTP 境界と外部操作。catalog.go と filter.go は列挙・条件・順序、git.go は任意の Git 絞り込み。internal/search は一致と区間、viewer.go は表示計画、range.go は版を検査して展開する。thumbnail.go、thumbnail_cache.go と web/previews.js は任意の画像表示を扱う。web/ は埋め込み UI。pages.js はページ再取得、expansions.js は手動展開、position.js は位置復元、selection.js は選択とコピーを扱う。変更後は再ビルドする。
 - ルート内の許可されたファイルに限定する。閲覧本文のコードを実行せず、外部起動には明示操作と引数配列を使う。
 - [TODO](TODO.md) の ID は保ち、観測した症状と未検証の案を分ける。完了・見送りの理由と再現条件を残す。方式や上限を変えたら [設計](DESIGN.md) と [検証結果](docs/findings.md) を更新する。現在の依存や上限は比較して変更できる。
 

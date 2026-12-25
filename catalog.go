@@ -21,6 +21,7 @@ type file struct {
 	Order          int
 }
 type catalog struct {
+	thumbnails        thumbnailCache
 	root              *os.Root
 	explicit, exclude []string
 	mu                sync.Mutex

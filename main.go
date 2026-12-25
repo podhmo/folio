@@ -7,6 +7,7 @@ import (
 	"flag"
 	"fmt"
 	"log"
+	"math"
 	"net"
 	"net/http"
 	"os"
@@ -20,6 +21,7 @@ import (
 var assets embed.FS
 
 func main() {
+	cacheMiB := flag.Int64("thumbnail-cache-mib", 256, "disk budget for image previews in MiB (0 disables disk cache)")
 	port := flag.Int("port", 0, "loopback port")
 	headless := flag.Bool("no-browser", false, "print URL only")
 	defaults := flag.Bool("default-excludes", true, "skip .git and node_modules directories")
@@ -62,6 +64,10 @@ func main() {
 		log.Fatal(err)
 	}
 	defer c.root.Close()
+	if *cacheMiB < 0 || *cacheMiB > math.MaxInt64>>20 {
+		log.Fatal("invalid --thumbnail-cache-mib")
+	}
+	c.thumbnails = userThumbnails(*cacheMiB << 20)
 	if c.explicit == nil {
 		if _, err := exec.LookPath("rg"); err != nil {
 			log.Fatal("ripgrep (rg) をインストールしてください (brew install ripgrep / apt install ripgrep)")
