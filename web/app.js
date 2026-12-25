@@ -41,6 +41,7 @@ $("help").onclick = () =>
 j / k  上下スクロール    J / K  次・前のファイル
 n / N  次・前の一致      + / -  前後行を増減
 e  エディタ    o  開く    y  位置をコピー
+ファイル名の見出しで本文を折りたたみ・展開できます。
 行番号をクリックして対象行を指定できます。
 選択中は「位置」「原文」「Markdown」が選択範囲に対応します。
 パスは空白で AND、! で除外、^ で先頭、$ で末尾一致。
@@ -220,7 +221,9 @@ function update(
         };
       }
       const targetHits =
-        !targets && depth > 1 && sameCandidates ? marks.length : 0;
+        !targets && depth > 1 && sameCandidates
+          ? docs.reduce((n, d) => n + d.Hits, 0)
+          : 0;
       const {
         result: r,
         next,
@@ -362,6 +365,47 @@ function reflow(change) {
   syncViewport();
 }
 
+// File folds belong to this tab and path, independent of query and content revision.
+const folded = new Map();
+function applyFold(section, entry, doc) {
+  const closed = folded.has(doc.Path);
+  section.classList.toggle("folded", closed);
+  entry.classList.toggle("folded", closed);
+  const control = section.querySelector(".fold");
+  if (!control) return;
+  control.setAttribute("aria-expanded", String(!closed));
+  control.title = closed ? "ファイルを展開" : "ファイルを折りたたむ";
+  control.setAttribute("aria-label", control.title + " " + doc.Path);
+}
+
+function toggleFold(section) {
+  const i = Number(section.dataset.index);
+  const doc = docs[i];
+  const active = marks[activeHit];
+  const pinned = section.offsetTop < view.scrollTop;
+  const target = folded.get(doc.Path);
+  if (!folded.delete(doc.Path)) folded.set(doc.Path, i === current ? line : 1);
+  applyFold(section, list.children[i], doc);
+  if (pinned) view.scrollTop = section.offsetTop;
+  if (i === current) select(i, nearestRow(section, target));
+  syncViewport();
+  collectMarks();
+  activeHit = active ? marks.indexOf(active) : -1;
+  if (activeHit < 0) active?.classList.remove("active");
+  updateHitCount();
+}
+
+function collectMarks() {
+  marks = [...view.querySelectorAll("section:not(.folded) mark")];
+  const hidden = docs.reduce(
+    (n, d) => n + (folded.has(d.Path) ? d.Hits : 0),
+    0,
+  );
+  $("hits").title = hidden
+    ? "折りたたみ中の " + hidden + " 件を除く"
+    : "表示中の一致数";
+}
+
 const gallery = previews(view);
 $("images").onclick = () => {
   const enabled = !pressed("images");
@@ -428,13 +472,14 @@ function render(next, continuation, samePattern) {
     const section =
       retained.get(d) ?? sectionFor(d, i, rel, deferLayout, gapsUI);
     section.dataset.index = i;
+    applyFold(section, entry, d);
     if (!retained.has(d) && pressed("images"))
       gallery.add(section, d, displayedExploration);
     sections.push(section);
     view.append(section);
   }
   $("collapse").hidden = !saved.size;
-  marks = [...view.querySelectorAll("mark")];
+  collectMarks();
   if (append) return;
   activeHit = findMatch(active, docs, sections, marks);
   marks[activeHit]?.classList.add("active");
@@ -470,9 +515,9 @@ function select(i, row) {
   selected = row;
   line = +(row?.dataset.line || 1);
   row?.classList.add("current");
-  const binary = !!docs[i].BinaryBytes;
-  for (const id of ["edit", "pos", "raw", "md"]) $(id).disabled = binary;
-  $("location").textContent = docs[i].Path + (binary ? "" : ":" + line);
+  const noLine = !!docs[i].BinaryBytes || folded.has(docs[i].Path);
+  for (const id of ["edit", "pos", "raw", "md"]) $(id).disabled = noLine;
+  $("location").textContent = docs[i].Path + (noLine ? "" : ":" + line);
   $("location").title = $("location").textContent;
 }
 let alignedTop = -1;
@@ -495,6 +540,7 @@ function align(el) {
     44;
 }
 function nearestRow(section, target) {
+  if (section.classList.contains("folded")) return null;
   if (target) {
     const exact = section.querySelector('[data-line="' + target + '"]');
     if (exact) return exact;
@@ -521,6 +567,14 @@ function jump(i, target = 0) {
   recordViewport();
 }
 view.onclick = (e) => {
+  const heading = e.target.closest("h2");
+  if (
+    heading?.querySelector(".fold") &&
+    (!heading.parentElement.classList.contains("binary") || pressed("images"))
+  ) {
+    toggleFold(heading.parentElement);
+    return;
+  }
   const binary = e.target.closest("section.binary");
   if (binary && getSelection().isCollapsed) select(+binary.dataset.index, null);
   const row = e.target.closest(".line");
@@ -571,12 +625,12 @@ async function copy(mode, all = false) {
     !parts.length &&
     mode !== "path" &&
     mode !== "paths" &&
-    (all || d.BinaryBytes)
+    (all || d.BinaryBytes || folded.has(d.Path))
   ) {
     toast("コピーする原文がありません");
     return;
   }
-  if (!parts.length && !all && !d.BinaryBytes)
+  if (!parts.length && !all && !d.BinaryBytes && !folded.has(d.Path))
     parts.push({
       path: d.Path,
       start: line,

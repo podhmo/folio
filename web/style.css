@@ -203,7 +203,7 @@ article::after {
   height: calc(100% - 55px);
 }
 /* Paint containment clips horizontal overflow. Keep long lines reachable. */
-article:not(.nowrap) .deferred {
+article:not(.nowrap) .deferred:not(.folded) {
   content-visibility: auto;
 }
 article:focus {
@@ -423,4 +423,52 @@ p {
 #reloadForm input {
   height: auto;
   vertical-align: middle;
+}
+
+h2:has(.fold) {
+  cursor: pointer;
+  padding-left: 7px;
+}
+.fold {
+  display: inline-grid;
+  place-items: center;
+  vertical-align: middle;
+  width: 26px;
+  height: 26px;
+  margin: 0 4px 2px 0;
+  padding: 0;
+  background: transparent;
+  color: #536987;
+  border: none;
+}
+.fold::before,
+#list button.folded::before {
+  content: "";
+  display: inline-block;
+  width: 6px;
+  height: 6px;
+  border: solid currentColor;
+  border-width: 0 2px 2px 0;
+  transform: translateY(-2px) rotate(45deg);
+}
+.fold[aria-expanded="false"]::before,
+#list button.folded::before {
+  transform: rotate(-45deg);
+}
+#list button.folded::before {
+  margin-right: 8px;
+}
+h2:hover .fold {
+  background: #dce6f8;
+  color: var(--blue);
+}
+.binary:not(:has(.preview)) .fold,
+section.folded > :not(h2) {
+  display: none;
+}
+article section.folded {
+  padding-bottom: 0;
+}
+section.folded h2 {
+  margin-bottom: 2px;
 }

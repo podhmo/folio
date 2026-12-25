@@ -58,8 +58,11 @@ export function fileSize(bytes) {
 export function sectionFor(d, i, rel, deferLayout, gapsUI) {
   const section = node("section");
   section.dataset.index = i;
-  section.append(node("h2", rel));
-  section.querySelector("h2").title = d.Path;
+  const heading = node("h2", rel);
+  heading.title = d.Path;
+  if (!d.BinaryBytes || d.Preview)
+    heading.prepend(node("button", null, "fold"));
+  section.append(heading);
   if (d.BinaryBytes) {
     section.className = "binary";
     const size = node(
