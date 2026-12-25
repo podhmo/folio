@@ -10,19 +10,54 @@ export function button(text, click, cls) {
   el.onclick = click;
   return el;
 }
-function rows(d, { Start: start, End: end, Lines }) {
-  const frag = document.createDocumentFragment();
+function rows(
+  d,
+  chunk,
+  start = chunk.Start,
+  end = chunk.End,
+  frag = document.createDocumentFragment(),
+) {
   for (let i = start; i < end; i++) {
     const row = node("div", null, "line");
     row.dataset.line = i + 1;
     const code = node("code");
     if (d.Marks[i])
       d.Marks[i].forEach((s, j) => code.append(j % 2 ? node("mark", s) : s));
-    else code.textContent = Lines[i - start];
+    else code.textContent = chunk.Lines[i - chunk.Start];
     row.append(code);
     frag.append(row);
   }
   return frag;
+}
+
+// Build long contiguous runs offscreen, directly in their final blocks.
+// Keep the current result interactive until the whole response is ready.
+export async function prepareRuns(docs, reused, signal) {
+  const runs = new Map();
+  let slice = performance.now();
+  for (const d of docs) {
+    if (reused.get(d.Path) === d) continue;
+    for (const chunk of d.Chunks || []) {
+      if (chunk.End - chunk.Start < 2048) continue;
+      const fragment = document.createDocumentFragment();
+      for (let start = chunk.Start; start < chunk.End; start += 128) {
+        const end = Math.min(start + 128, chunk.End);
+        const block = rows(d, chunk, start, end, node("div"));
+        block.style.containIntrinsicHeight =
+          "auto " + (end - start) * 22.4 + "px";
+        block.classList.add("deferred");
+        fragment.append(block);
+        if (performance.now() - slice >= 8) {
+          if (globalThis.scheduler?.yield) await globalThis.scheduler.yield();
+          else await new Promise((resolve) => setTimeout(resolve, 0));
+          signal.throwIfAborted();
+          slice = performance.now();
+        }
+      }
+      runs.set(chunk, fragment);
+    }
+  }
+  return runs;
 }
 
 // Group large files as well as deferring offscreen files. Keep all lines in
@@ -88,7 +123,7 @@ export function appendChunks(
   section,
   d,
   start,
-  { saved, remember, read, report },
+  { saved, remember, read, report, runs },
 ) {
   const expanded = saved.forDocument(d);
   let gaps = 0,
@@ -150,7 +185,9 @@ export function appendChunks(
 
   for (const chunk of d.Chunks || []) {
     gap(fragment, last, chunk.Start);
-    fragment.append(rows(d, chunk));
+    if (runs.has(chunk)) {
+      section.append(blocks(fragment), runs.get(chunk));
+    } else fragment.append(rows(d, chunk));
     last = chunk.End;
   }
   if (!d.Partial) gap(fragment, last, d.Count);

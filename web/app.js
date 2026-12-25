@@ -5,7 +5,14 @@ import { Expansions } from "./expansions.js";
 import { loadPages } from "./pages.js";
 import { post } from "./api.js";
 import { groups, format } from "./selection.js";
-import { appendChunks, button, fileSize, node, sectionFor } from "./reader.js";
+import {
+  prepareRuns,
+  appendChunks,
+  button,
+  fileSize,
+  node,
+  sectionFor,
+} from "./reader.js";
 const $ = (id) => document.getElementById(id);
 const view = $("view"),
   list = $("list");
@@ -236,6 +243,8 @@ function update(
       delete query.Reload;
       if (next) delete next.Reload;
       if (id !== generation) return;
+      const runs = await prepareRuns(r.Docs, reuse, controller.signal);
+      if (id !== generation) return;
       initial = r.Initial;
       displayedExploration = query.Exploration;
       $("settings").disabled = false;
@@ -268,7 +277,7 @@ function update(
       $("more").hidden = !nextQuery;
       $("notice").hidden = true;
       if (r.Resume) r.Docs.at(-1).Partial = true;
-      render(r.Docs, continuation, samePattern);
+      render(r.Docs, continuation, samePattern, { ...gapActions, runs });
       if (sorted) {
         const label = $("sort").selectedOptions[0].textContent;
         $("sortStatus").textContent =
@@ -362,7 +371,7 @@ function read(d, start, end) {
   });
 }
 const saved = new Expansions();
-const gapsUI = {
+const gapActions = {
   saved,
   read,
   report: show,
@@ -451,7 +460,7 @@ function place(parent, child, i) {
   else parent.insertBefore(child, before);
 }
 
-function render(next, continuation, samePattern) {
+function render(next, continuation, samePattern, gapsUI) {
   const append = continuation && docs.length > 0;
   if (continuation?.Resume) {
     const part = next.shift();

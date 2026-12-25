@@ -315,6 +315,36 @@ def check_long_file(page, sample):
     assert page.evaluate("navigator.clipboard.readText()") == "line 1600"
 
 
+def check_interrupted_render(page, sample):
+    (sample / "large.txt").write_text("body\n" * 11999 + "last line\n")
+    page.fill("#filter", "^large.txt$")
+    page.fill("#grep", "last line")
+    page.click("#refresh")
+    expect(page.locator("mark")).to_have_text(["last line"])
+    # Pause the next long render. No partial result should reach the reader,
+    # even if a new query finishes before the old render resumes.
+    page.evaluate("""() => {
+        window.seen = [];
+        const view = document.querySelector('#view');
+        new MutationObserver(() => seen.push(view.querySelectorAll('code').length))
+          .observe(view, {childList:true});
+        Object.defineProperty(window, 'scheduler', {configurable:true, value:{
+          yield: () => new Promise(resolve => { window.resume = resolve; view.dataset.paused = "yes" })
+        }});
+    }""")
+    page.fill("#grep", "")
+    expect(page.locator("#view")).to_have_attribute("data-paused", "yes")
+    expect(page.locator("mark")).to_have_text("last line")
+    page.fill("#grep", "^last")
+    expect(page.locator("mark")).to_have_text("last")
+    page.evaluate("window.scheduler.yield = undefined; window.resume()")
+    page.fill("#grep", "")
+    expect(page.locator("code")).to_have_count(12000)
+    assert page.evaluate("window.seen") == [3, 12000]
+    expect(page.locator("code").last).to_have_text("last line")
+    page.evaluate("delete window.scheduler")
+
+
 def check_viewport(page, sample):
     """Cursor and first visible source line are distinct, even after reflow."""
     folder = sample / "reading"
@@ -560,6 +590,7 @@ with tempfile.TemporaryDirectory() as tmp, sync_playwright() as pw:
         check_restoration(page, sample)
         check_selection(page, sample)
         check_long_file(page, sample)
+        check_interrupted_render(page, sample)
         check_viewport(page, sample)
         check_folds(page)
         check_binary(page, sample)

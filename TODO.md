@@ -18,8 +18,8 @@ ID は [試作時の台帳](https://github.com/podhmo/folio/blob/90a34e5/TODO.md
 |---|---|---|
 | TODO-021 | P1 実装済・実機確認待ち | ヘルプ・警告・再読込に名前を付け、一覧の現在地を示す。ユーザーによる並べ替えの完了を一度だけ読み上げ用に通知する。 |
 | TODO-022 | P1 done | watch で別ファイルの更新時に body に移っていたフォーカスを維持。順序維持時の本文とサイズ順変更時の目次を [検証](tests/reload.py)。 |
-| TODO-023 | P2 done | 先頭・復元先を常時描画する案は復元位置が同じで時間短縮もなく、現行の content-visibility を維持。[比較結果](docs/findings.md)。
-| TODO-024 | P2 open | 3 万行への復帰で長いフレームを観測。行生成の時間を測り、scheduler.yield() による分割と代替処理を比較する。連続入力や watch で古い結果を表示しない。 |
+| TODO-023 | P2 done | 先頭・復元先を常時描画する案は復元位置が同じで時間短縮もなく、現行の content-visibility を維持。[比較結果](docs/findings.md)。 |
+| TODO-024 | P2 done | 連続 2,048 行以上の DOM 生成を分割。検索の中断と代替処理を [検証](tests/browser.py) し、3 万行で [比較](docs/findings.md)。 |
 
 ## AI エージェントによる新規作成と Git worktree
 
