@@ -10,6 +10,17 @@ ID は [試作時の台帳](https://github.com/podhmo/folio/blob/90a34e5/TODO.md
 | TODO-002 | P1 open | Safari、Firefox、Chromium で逆方向ドラッグ、絵文字、複数ファイル選択の貼り付けを比較する。Chromium で原文・位置・Markdown の貼り付けを確認。残るブラウザで差異を回帰例にする。 |
 | TODO-004 | P2 open | 検索バーで画面外へ移動したときの目次と明示カーソルを調べる。画面追従と操作対象の区別が分かるかを確認する。 |
 
+## Modern Web Guidance
+
+[調査レポート](docs/sketch/ja/002-modern-web-guidance.md) の再現条件で確認する。
+
+| ID | 優先度・状態 | 課題と完了条件 |
+|---|---|---|
+| TODO-021 | P1 open | ヘルプ・警告・再読込に名前を付け、一覧の現在地を示す。ユーザーによる並べ替えの完了を一度だけ読み上げ用に通知する。 |
+| TODO-022 | P1 open | watch で別ファイルを更新するとフォーカスが body に移る。順序維持・変更の両方で一覧と本文の操作対象、読書位置を保つ。 |
+| TODO-023 | P2 open | content-visibility の対象から先頭・復元先を外す案を比較し、位置復元と表示時間への影響で採否を決める。 |
+| TODO-024 | P2 open | 3 万行への復帰で長いフレームを観測。行生成の時間を測り、scheduler.yield() による分割と代替処理を比較する。連続入力や watch で古い結果を表示しない。 |
+
 ## AI エージェントによる新規作成と Git worktree
 
 [動作確認の記録](docs/findings.md) を踏まえ、既存ファイルの監視（TODO-018）と分けて扱う。
