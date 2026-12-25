@@ -52,6 +52,7 @@ func (a *app) handler() http.Handler {
 	mux := http.NewServeMux()
 	web, _ := fs.Sub(assets, "web")
 	mux.Handle("GET /", http.FileServerFS(web))
+	mux.HandleFunc("POST /events", a.events)
 	mux.HandleFunc("POST /range", a.expand)
 	mux.HandleFunc("POST /thumbnail", a.thumbnail)
 	mux.HandleFunc("POST /view", func(w http.ResponseWriter, r *http.Request) {
@@ -94,11 +95,21 @@ func (a *app) handler() http.Handler {
 		w.Header().Set("Content-Security-Policy", "default-src 'self'; frame-ancestors 'none'; object-src 'none'; base-uri 'none'")
 		w.Header().Set("X-Content-Type-Options", "nosniff")
 		w.Header().Set("Cache-Control", "no-store")
+		if r.Host == a.host && r.Method == "POST" && r.URL.Path == "/reload" && r.Header.Get("Origin") == "" {
+			r.Body = http.MaxBytesReader(w, r.Body, 64<<10)
+			a.reload(w, r)
+			return
+		}
 		if r.Host != a.host || (r.Method == "POST" && (r.Header.Get("Origin") != "http://"+a.host || r.Header.Get("X-Folio") != "1")) {
 			http.Error(w, "forbidden", 403)
 			return
 		}
-		r.Body = http.MaxBytesReader(w, r.Body, 64<<10)
+		limit := int64(64 << 10)
+		// Loaded paths for a multi-page refresh can exceed the usual request limit.
+		if r.URL.Path == "/view" {
+			limit = 4 << 20
+		}
+		r.Body = http.MaxBytesReader(w, r.Body, limit)
 		mux.ServeHTTP(w, r)
 	})
 }

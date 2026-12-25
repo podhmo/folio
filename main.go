@@ -64,6 +64,8 @@ func main() {
 		log.Fatal(err)
 	}
 	defer c.root.Close()
+	c.updates.token = os.Getenv("FOLIO_RELOAD_TOKEN")
+	os.Unsetenv("FOLIO_RELOAD_TOKEN")
 	if *cacheMiB < 0 || *cacheMiB > math.MaxInt64>>20 {
 		log.Fatal("invalid --thumbnail-cache-mib")
 	}

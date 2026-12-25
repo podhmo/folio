@@ -13,8 +13,24 @@ function nextRequest(query, result) {
 
 // A new query must start at the beginning: old offsets depend on the filter,
 // ordering, and snapshot. Build one result before replacing the current DOM.
-export async function loadPages(query, depth, signal, targetHits = 0) {
-  let result = await post("/view", query, signal);
+export async function loadPages(
+  query,
+  depth,
+  signal,
+  targetHits = 0,
+  reuse = new Map(),
+) {
+  function restore(page) {
+    page.Docs = page.Docs.map((d) => {
+      if (!d.Reuse) return d;
+      const saved = reuse.get(d.Path);
+      if (!saved) throw Error("再読み込みの対象が変わりました");
+      page.Hits += saved.Hits;
+      return saved.Change === d.Change ? saved : { ...saved, Change: d.Change };
+    });
+    return page;
+  }
+  let result = restore(await post("/view", query, signal));
   let next = nextRequest(query, result);
   const documents = result.Docs;
   const warnings = result.Warnings || [];
@@ -23,8 +39,17 @@ export async function loadPages(query, depth, signal, targetHits = 0) {
   let hits = result.Hits;
   // More context can push a previously loaded hit beyond the last page.
   // Bound extra work even if the user requests a million context lines.
-  while (next && (pages < depth || (hits < targetHits && pages < depth + 4))) {
-    const page = await post("/view", next, signal);
+  while (
+    next &&
+    !(
+      next.Resume &&
+      reuse.get(next.Resume.Path)?.Partial &&
+      query.Reload &&
+      !query.Reload.Paths.includes(next.Resume.Path)
+    ) &&
+    (pages < depth || (hits < targetHits && pages < depth + 4))
+  ) {
+    const page = restore(await post("/view", next, signal));
     if (next.Resume) {
       const previous = documents.at(-1);
       const part = page.Docs.shift();

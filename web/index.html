@@ -23,7 +23,19 @@
         <button id="toggle" title="一覧を切り替え">◧</button>
         <nav id="crumb"></nav>
         <select id="dirs" aria-label="子ディレクトリ"></select>
-        <button id="refresh" title="再読み込み">↻</button>
+        <button id="refresh" title="全体を再読み込み">↻</button>
+        <button id="reload" disabled title="指定したファイルだけを再読み込み">
+          個別更新
+        </button>
+        <select
+          id="watch"
+          aria-label="ファイル監視"
+          title="現在のディレクトリとパス条件に合うファイルを監視"
+        >
+          <option value="">監視オフ</option>
+          <option value="md">監視 · Markdown</option>
+          <option value="all">監視 · パス一致</option>
+        </select>
         <span class="grow"></span>
         <button id="collapse" hidden title="手動で展開した区間をすべて閉じる">
           展開を戻す
@@ -166,6 +178,17 @@
           <span class="grow"></span>
           <button type="button" id="cancelExplore">キャンセル</button>
           <button id="applyExplore">適用</button>
+        </div>
+      </form>
+    </dialog>
+    <dialog id="reloadDialog">
+      <form id="reloadForm">
+        <h3>ファイルを再読み込み</h3>
+        <label><input type="checkbox" id="reloadAll" /> 表示中のすべて</label>
+        <div id="reloadList"></div>
+        <div class="bar">
+          <button type="button" id="cancelReload">キャンセル</button>
+          <button id="applyReload">選択したファイルを更新</button>
         </div>
       </form>
     </dialog>

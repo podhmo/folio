@@ -33,6 +33,7 @@ type Chunk struct {
 	Lines []string
 }
 type Document struct {
+	Reuse         bool   `json:",omitempty"`
 	Preview       bool   `json:",omitempty"`
 	BinaryBytes   int64  `json:",omitempty"`
 	Change        string `json:",omitempty"`

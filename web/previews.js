@@ -54,13 +54,14 @@ export function previews(view) {
       slots.set(el, { request: { Path: doc.Path, Exploration: exploration } });
       observer.observe(el);
     },
-    clear() {
-      observer.disconnect();
+    clear(keep) {
       for (const el of slots.keys()) {
+        if (keep?.has(el.parentElement)) continue;
+        observer.unobserve(el);
         release(el);
         el.remove();
+        slots.delete(el);
       }
-      slots.clear();
     },
   };
 }

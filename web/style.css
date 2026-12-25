@@ -401,3 +401,26 @@ p {
   min-height: 0;
   object-fit: contain;
 }
+#watch {
+  max-width: 140px;
+}
+#watch:has(option:checked:not([value=""])) {
+  color: var(--blue);
+  background: var(--soft);
+}
+#reloadList {
+  max-height: 50vh;
+  overflow: auto;
+  margin: 12px 0;
+  border-block: 1px solid var(--edge);
+}
+#reloadList label {
+  display: block;
+  font: 13px/2 var(--mono);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+#reloadForm input {
+  height: auto;
+  vertical-align: middle;
+}

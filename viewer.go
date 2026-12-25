@@ -24,7 +24,16 @@ type resume struct {
 	search.Position
 }
 
+// A tab can reuse an already rendered prefix on a targeted refresh.
+// Keep lists displayed documents. Other previously scanned files had no hits.
+type reloadPlan struct {
+	Paths, Keep []string
+	Through     int // -1 when the previous search completed
+	Tail        *resume
+}
+
 type query struct {
+	Reload                        *reloadPlan
 	Resume                        *resume
 	Rows                          int
 	Offset, Batch, FileMiB        int
@@ -35,6 +44,7 @@ type query struct {
 	Reverse, Regex, Case, Refresh bool
 }
 type result struct {
+	Push                 bool
 	Resume               *resume
 	Next                 int
 	Generation           uint64
@@ -122,7 +132,7 @@ func (c *catalog) read(p string, fileLimit int64) ([]byte, error) {
 }
 
 func (c *catalog) view(ctx context.Context, q query) (result, error) {
-	r := result{Root: c.root.Name(), Docs: []search.Document{}}
+	r := result{Push: c.updates.token != "", Root: c.root.Name(), Docs: []search.Document{}}
 	if min(q.Before, q.After) < 0 || max(q.Before, q.After) > 1000000 {
 		return r, fmt.Errorf("前後行は 0〜1000000")
 	}
@@ -133,7 +143,7 @@ func (c *catalog) view(ctx context.Context, q query) (result, error) {
 	if c.explicit == nil {
 		r.Initial = &exploration{Exclude: c.exclude}
 	}
-	idx, err := c.index(q.Exploration, q.Refresh)
+	idx, err := c.viewIndex(ctx, q.Exploration, q.Refresh, q.Reload)
 	if err != nil {
 		return r, err
 	}
@@ -186,6 +196,19 @@ func (c *catalog) view(ctx context.Context, q query) (result, error) {
 	if cur := q.Resume; cur != nil && (re == nil || q.Offset >= len(files) || files[q.Offset].Path != cur.Path) {
 		return r, fmt.Errorf("続行するファイルが変わりました。再読み込みしてください")
 	}
+	var reload, keep map[string]bool
+	if plan := q.Reload; plan != nil {
+		if len(plan.Paths) == 0 || plan.Through < -1 {
+			return r, fmt.Errorf("再読み込みの指定が不正です")
+		}
+		reload, keep = map[string]bool{}, map[string]bool{}
+		for _, p := range plan.Paths {
+			reload[p] = true
+		}
+		for _, p := range plan.Keep {
+			keep[p] = true
+		}
+	}
 	fileLimit := int64(q.FileMiB) << 20
 	scanned, size, lines := 0, 0, 0
 	for i := q.Offset; i < len(files); i++ {
@@ -201,6 +224,19 @@ func (c *catalog) view(ctx context.Context, q query) (result, error) {
 			r.Limit = fmt.Sprintf("表示 %d ファイル", q.Batch)
 			r.Next = i
 			break
+		}
+		if plan := q.Reload; plan != nil && !reload[f.Path] && cur == nil && (keep[f.Path] || plan.Through < 0 || i < plan.Through) {
+			if keep[f.Path] {
+				r.Docs = append(r.Docs, search.Document{Path: f.Path, Reuse: true, Change: changes[f.Path].label()})
+				if plan.Tail != nil && plan.Tail.Path == f.Path {
+					r.Resume = plan.Tail
+					r.Next = i
+					r.Limit = fmt.Sprintf("%s の %d 行目まで", f.Path, plan.Tail.Line)
+					break
+				}
+			}
+			r.Checked++
+			continue
 		}
 		cost := f.Size
 		if cost > fileLimit {

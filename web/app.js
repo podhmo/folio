@@ -1,3 +1,4 @@
+import { liveUpdates } from "./live.js";
 import { previews } from "./previews.js";
 import { capture, restore, captureMatch, findMatch } from "./position.js";
 import { Expansions } from "./expansions.js";
@@ -138,7 +139,29 @@ let nextQuery,
   rowLimit = 30000,
   batch = 200,
   fileMiB = 1;
-function update(delay = 0, refresh = false, continuation = null) {
+let busy = false;
+const pending = new Set();
+function requestReload(paths) {
+  for (const path of paths) pending.add(path);
+  if (!busy && pending.size && previousQuery) {
+    const targets = [...pending];
+    pending.clear();
+    update(0, true, null, targets);
+  }
+}
+const subscribe = liveUpdates(
+  () => ({ docs, current }),
+  requestReload,
+  () => update(0, true),
+  toast,
+);
+function update(
+  delay = 0,
+  refresh = false,
+  continuation = null,
+  targets = null,
+) {
+  busy = true;
   $("more").disabled = true;
   clearTimeout(timer);
   controller?.abort();
@@ -180,12 +203,31 @@ function update(delay = 0, refresh = false, continuation = null) {
         ["Git", "Filter", "Sort", "Reverse", "Exploration"].every(
           (k) => previousQuery[k] === query[k],
         );
-      const targetHits = depth > 1 && sameCandidates ? marks.length : 0;
+      const reuse = new Map();
+      if (
+        targets &&
+        sameCandidates &&
+        pageScope === scope &&
+        previousQuery.Before === query.Before &&
+        previousQuery.After === query.After
+      ) {
+        for (const d of docs) reuse.set(d.Path, d);
+        query.Reload = {
+          Paths: targets,
+          Keep: [...reuse.keys()],
+          Through: nextQuery?.Offset ?? -1,
+          Tail: nextQuery?.Resume,
+        };
+      }
+      const targetHits =
+        !targets && depth > 1 && sameCandidates ? marks.length : 0;
       const {
         result: r,
         next,
         pages,
-      } = await loadPages(query, depth, controller.signal, targetHits);
+      } = await loadPages(query, depth, controller.signal, targetHits, reuse);
+      delete query.Reload;
+      if (next) delete next.Reload;
       if (id !== generation) return;
       initial = r.Initial;
       displayedExploration = query.Exploration;
@@ -216,6 +258,8 @@ function update(delay = 0, refresh = false, continuation = null) {
       $("notice").hidden = true;
       if (r.Resume) r.Docs.at(-1).Partial = true;
       render(r.Docs, continuation, samePattern);
+      $("reload").disabled = !docs.length;
+      subscribe(query, r.Push, refresh && !targets);
       $("count").textContent = docs.length + " 表示 / " + r.Total + " 候補";
       updateHitCount();
       $("warnings").hidden = !warnings.length;
@@ -244,6 +288,11 @@ function update(delay = 0, refresh = false, continuation = null) {
       $("notice").hidden = false;
       $("notice").textContent = err.message;
       $("count").textContent = "直前の結果";
+    } finally {
+      if (id === generation) {
+        busy = false;
+        requestReload([]);
+      }
     }
   }, delay);
 }
@@ -341,6 +390,8 @@ function render(next, continuation, samePattern) {
       throw Error("表示中のファイルと一致しません。再読み込みしてください");
     part.Hits += prev.Hits;
     appendChunks(sections.at(-1), part, continuation.Resume.Line, gapsUI);
+    part.Chunks = [...prev.Chunks, ...part.Chunks];
+    part.Marks = { ...prev.Marks, ...part.Marks };
     docs[docs.length - 1] = part;
   }
   const active =
@@ -348,12 +399,20 @@ function render(next, continuation, samePattern) {
   const anchor = append ? null : capture(view, docs);
   lastPath = docs[current]?.Path ?? lastPath;
   const oldLine = line;
+  const retained = new Map();
+  if (!append && docs.length) {
+    const existing = new Set(next);
+    docs.forEach((doc, i) => {
+      if (existing.has(doc)) retained.set(doc, sections[i]);
+    });
+    marks[activeHit]?.classList.remove("active");
+  }
   if (!append) {
     docs = [];
     sections = [];
     activeHit = -1;
     list.replaceChildren();
-    gallery.clear();
+    gallery.clear(new Set(retained.values()));
     view.replaceChildren();
   }
   const deferLayout =
@@ -366,8 +425,11 @@ function render(next, continuation, samePattern) {
     entry.title = d.Path;
     if (d.BinaryBytes) entry.prepend(node("span", fileSize(d.BinaryBytes)));
     list.append(entry);
-    const section = sectionFor(d, i, rel, deferLayout, gapsUI);
-    if (pressed("images")) gallery.add(section, d, displayedExploration);
+    const section =
+      retained.get(d) ?? sectionFor(d, i, rel, deferLayout, gapsUI);
+    section.dataset.index = i;
+    if (!retained.has(d) && pressed("images"))
+      gallery.add(section, d, displayedExploration);
     sections.push(section);
     view.append(section);
   }

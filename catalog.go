@@ -2,8 +2,10 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"fmt"
 	"io/fs"
+	"maps"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -21,6 +23,7 @@ type file struct {
 	Order          int
 }
 type catalog struct {
+	updates           updates
 	thumbnails        thumbnailCache
 	root              *os.Root
 	explicit, exclude []string
@@ -72,6 +75,66 @@ func enumeration(opts exploration) ([]string, error) {
 }
 
 func (c *catalog) index(requested *exploration, refresh bool) (*snapshot, error) {
+	return c.viewIndex(context.Background(), requested, refresh, nil)
+}
+
+// Re-stat only known paths. If membership might change, re-run enumeration
+// to apply the same ignore rules and explicit-file restrictions as startup.
+func (c *catalog) patchIndex(ctx context.Context, prev *snapshot, paths []string) (*snapshot, error) {
+	changed := map[string]file{}
+	for _, path := range paths {
+		if _, ok := changed[path]; ok {
+			continue
+		}
+		if !prev.allowed[path] {
+			return nil, nil
+		}
+		info, err := c.root.Lstat(path)
+		if err != nil || !info.Mode().IsRegular() {
+			return nil, nil
+		}
+		changed[path] = file{Path: path, Size: info.Size(), Modified: info.ModTime().UnixNano()}
+	}
+	next := &snapshot{options: prev.options, files: prev.files, warnings: prev.warnings, allowed: prev.allowed}
+	dirty := false
+	for i, f := range prev.files {
+		newFile, ok := changed[f.Path]
+		if !ok {
+			continue
+		}
+		newFile.Order = f.Order
+		if newFile != f {
+			if !dirty {
+				next.files = slices.Clone(prev.files)
+				dirty = true
+			}
+			next.files[i] = newFile
+		}
+	}
+	prev.gitMu.Lock()
+	old := prev.changes
+	prev.gitMu.Unlock()
+	if old != nil {
+		current, err := next.gitChanges(ctx, c.root.Name())
+		if err != nil {
+			if ctx.Err() != nil {
+				return nil, ctx.Err()
+			}
+			dirty = true
+		}
+		if !maps.Equal(current, old) {
+			dirty = true
+		}
+	}
+	if !dirty {
+		return prev, nil
+	}
+	c.generation++
+	next.generation = c.generation
+	return next, nil
+}
+
+func (c *catalog) viewIndex(ctx context.Context, requested *exploration, refresh bool, plan *reloadPlan) (*snapshot, error) {
 	opts := exploration{}
 	if c.explicit == nil {
 		opts.Exclude = c.exclude
@@ -88,6 +151,16 @@ func (c *catalog) index(requested *exploration, refresh bool) (*snapshot, error)
 	for i, prev := range c.recent {
 		if prev.options.NoIgnore != opts.NoIgnore || !slices.Equal(prev.options.Exclude, opts.Exclude) {
 			continue
+		}
+		if refresh && plan != nil {
+			updated, err := c.patchIndex(ctx, prev, plan.Paths)
+			if err != nil {
+				return nil, err
+			}
+			if updated != nil {
+				c.recent[i] = updated
+				return updated, nil
+			}
 		}
 		if !refresh {
 			copy(c.recent[1:i+1], c.recent[:i])
