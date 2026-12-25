@@ -20,6 +20,12 @@ def check(page, record, sample):
         return page.evaluate("navigator.clipboard.readText()")
 
     expect(page.locator("section")).to_have_count(5)
+    for button, name in [("#help", "キーボード操作と検索方法"), ("#reload", "ファイルを再読み込み")]:
+        page.click(button)
+        expect(page.get_by_role("dialog", name=name)).to_be_visible()
+        page.keyboard.press("Escape")
+        expect(page.locator(button)).to_be_focused()
+    expect(page.locator("#sortStatus")).to_be_empty()
     page.click("#forward")
     page.click("#forward")
     expect(page.locator("#location")).to_have_text("example.html:1")

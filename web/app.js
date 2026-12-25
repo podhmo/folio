@@ -31,13 +31,15 @@ function toast(text) {
   clearTimeout(toastTimer);
   toastTimer = setTimeout(() => (el.hidden = true), 2400);
 }
-function show(text) {
+function show(text, name = "注意") {
+  document.querySelector("dialog").setAttribute("aria-label", name);
   $("message").textContent = text;
   document.querySelector("dialog").showModal();
 }
 $("close").onclick = () => document.querySelector("dialog").close();
 $("help").onclick = () =>
-  show(`f  パス     /  grep     Esc  閲覧に戻る
+  show(
+    `f  パス     /  grep     Esc  閲覧に戻る
 j / k  上下スクロール    J / K  次・前のファイル
 n / N  次・前の一致      + / -  前後行を増減
 e  エディタ    o  開く    y  位置をコピー
@@ -45,7 +47,9 @@ e  エディタ    o  開く    y  位置をコピー
 行番号をクリックして対象行を指定できます。
 選択中は「位置」「原文」「Markdown」が選択範囲に対応します。
 パスは空白で AND、! で除外、^ で先頭、$ で末尾一致。
-grep の .* は正規表現、Aa は大文字小文字の区別です。`);
+grep の .* は正規表現、Aa は大文字小文字の区別です。`,
+    "キーボード操作と検索方法",
+  );
 
 let initial,
   exploration = null,
@@ -254,6 +258,10 @@ function update(
       loadedPages = continuation ? loadedPages + 1 : pages;
       if (continuation) pageDepth = Math.max(pageDepth, loadedPages);
       $("less").hidden = pageDepth < 2;
+      const sorted =
+        previousQuery &&
+        (previousQuery.Sort !== query.Sort ||
+          previousQuery.Reverse !== query.Reverse);
       previousQuery = query;
       nextQuery = next;
       $("more").disabled = false;
@@ -261,6 +269,16 @@ function update(
       $("notice").hidden = true;
       if (r.Resume) r.Docs.at(-1).Partial = true;
       render(r.Docs, continuation, samePattern);
+      if (sorted) {
+        const label = $("sort").selectedOptions[0].textContent;
+        $("sortStatus").textContent =
+          label +
+          "の" +
+          (query.Reverse ? "降順" : "昇順") +
+          "、" +
+          docs.length +
+          " ファイル";
+      }
       $("reload").disabled = !docs.length;
       subscribe(query, r.Push, refresh && !targets);
       $("count").textContent = docs.length + " 表示 / " + r.Total + " 候補";
@@ -425,6 +443,14 @@ function updateHitCount() {
   $("hits").textContent =
     activeHit < 0 ? marks.length + " 件" : activeHit + 1 + "/" + marks.length;
 }
+// Keep unchanged controls connected when a live update changes file order.
+function place(parent, child, i) {
+  const before = parent.children[i] ?? null;
+  if (child === before) return;
+  if (child.isConnected && parent.moveBefore) parent.moveBefore(child, before);
+  else parent.insertBefore(child, before);
+}
+
 function render(next, continuation, samePattern) {
   const append = continuation && docs.length > 0;
   if (continuation?.Resume) {
@@ -444,20 +470,37 @@ function render(next, continuation, samePattern) {
   lastPath = docs[current]?.Path ?? lastPath;
   const oldLine = line;
   const retained = new Map();
+  const entries = new Map();
+  const focused = document.activeElement;
   if (!append && docs.length) {
     const existing = new Set(next);
     docs.forEach((doc, i) => {
-      if (existing.has(doc)) retained.set(doc, sections[i]);
+      if (existing.has(doc)) {
+        retained.set(doc, sections[i]);
+        entries.set(doc, list.children[i]);
+      }
     });
     marks[activeHit]?.classList.remove("active");
   }
   if (!append) {
+    gallery.clear(new Set(retained.values()));
+    if (retained.size) {
+      list.children[viewport]?.classList.remove("active");
+      list.children[viewport]?.removeAttribute("aria-current");
+      const oldEntries = Array.from(list.children);
+      docs.forEach((doc, i) => {
+        if (!retained.has(doc)) {
+          sections[i].remove();
+          oldEntries[i].remove();
+        }
+      });
+    } else {
+      list.replaceChildren();
+      view.replaceChildren();
+    }
     docs = [];
     sections = [];
     activeHit = -1;
-    list.replaceChildren();
-    gallery.clear(new Set(retained.values()));
-    view.replaceChildren();
   }
   const deferLayout =
     append || next.reduce((sum, d) => sum + d.Count, 0) > 1500;
@@ -465,10 +508,14 @@ function render(next, continuation, samePattern) {
     const i = docs.length;
     docs.push(d);
     const rel = d.Path.slice(cwd ? cwd.length + 1 : 0);
-    const entry = button(rel, () => jump(i));
-    entry.title = d.Path;
-    if (d.BinaryBytes) entry.prepend(node("span", fileSize(d.BinaryBytes)));
-    list.append(entry);
+    let entry = entries.get(d);
+    if (!entry) {
+      entry = node("button", rel);
+      entry.title = d.Path;
+      if (d.BinaryBytes) entry.prepend(node("span", fileSize(d.BinaryBytes)));
+    }
+    entry.onclick = () => jump(i);
+    place(list, entry, i);
     const section =
       retained.get(d) ?? sectionFor(d, i, rel, deferLayout, gapsUI);
     section.dataset.index = i;
@@ -476,8 +523,14 @@ function render(next, continuation, samePattern) {
     if (!retained.has(d) && pressed("images"))
       gallery.add(section, d, displayedExploration);
     sections.push(section);
-    view.append(section);
+    place(view, section, i);
   }
+  if (
+    focused?.isConnected &&
+    document.activeElement === document.body &&
+    focused !== document.body
+  )
+    focused.focus({ preventScroll: true });
   $("collapse").hidden = !saved.size;
   collectMarks();
   if (append) return;
@@ -500,9 +553,11 @@ function render(next, continuation, samePattern) {
 let viewport = 0;
 function follow(i) {
   list.children[viewport]?.classList.remove("active");
+  list.children[viewport]?.removeAttribute("aria-current");
   viewport = i;
   const entry = list.children[i];
   entry.classList.add("active");
+  entry.setAttribute("aria-current", "location");
   const rect = entry.getBoundingClientRect(),
     box = list.getBoundingClientRect();
   if (rect.top < box.top || rect.bottom > box.bottom)

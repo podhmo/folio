@@ -130,7 +130,8 @@
       </select>
       <button id="open">開く</button><button id="edit">エディタ ↗</button>
     </footer>
-    <dialog>
+    <div id="sortStatus" role="status"></div>
+    <dialog aria-label="注意">
       <button id="close">閉じる</button>
       <pre id="message"></pre>
     </dialog>
@@ -181,9 +182,9 @@
         </div>
       </form>
     </dialog>
-    <dialog id="reloadDialog">
+    <dialog id="reloadDialog" aria-labelledby="reloadTitle">
       <form id="reloadForm">
-        <h3>ファイルを再読み込み</h3>
+        <h3 id="reloadTitle">ファイルを再読み込み</h3>
         <label><input type="checkbox" id="reloadAll" /> 表示中のすべて</label>
         <div id="reloadList"></div>
         <div class="bar">
