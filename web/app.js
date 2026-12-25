@@ -3,7 +3,7 @@ import { Expansions } from "./expansions.js";
 import { loadPages } from "./pages.js";
 import { post } from "./api.js";
 import { groups, format } from "./selection.js";
-import { appendChunks, button, node, sectionFor } from "./reader.js";
+import { appendChunks, button, fileSize, node, sectionFor } from "./reader.js";
 const $ = (id) => document.getElementById(id);
 const view = $("view"),
   list = $("list");
@@ -347,6 +347,7 @@ function render(next, continuation, samePattern) {
     const rel = d.Path.slice(cwd ? cwd.length + 1 : 0);
     const entry = button(rel, () => jump(i));
     entry.title = d.Path;
+    if (d.BinaryBytes) entry.prepend(node("span", fileSize(d.BinaryBytes)));
     list.append(entry);
     const section = sectionFor(d, i, rel, deferLayout, gapsUI);
     sections.push(section);
@@ -389,7 +390,9 @@ function select(i, row) {
   selected = row;
   line = +(row?.dataset.line || 1);
   row?.classList.add("current");
-  $("location").textContent = docs[i].Path + ":" + line;
+  const binary = !!docs[i].BinaryBytes;
+  for (const id of ["edit", "pos", "raw", "md"]) $(id).disabled = binary;
+  $("location").textContent = docs[i].Path + (binary ? "" : ":" + line);
   $("location").title = $("location").textContent;
 }
 let alignedTop = -1;
@@ -438,6 +441,8 @@ function jump(i, target = 0) {
   recordViewport();
 }
 view.onclick = (e) => {
+  const binary = e.target.closest("section.binary");
+  if (binary && getSelection().isCollapsed) select(+binary.dataset.index, null);
   const row = e.target.closest(".line");
   if (row && getSelection().isCollapsed)
     select(+row.closest("section").dataset.index, row);
@@ -482,7 +487,16 @@ async function copy(mode, all = false) {
   if (!docs.length) return;
   const d = docs[current];
   const parts = groups(view, docs, all);
-  if (!parts.length && !all)
+  if (
+    !parts.length &&
+    mode !== "path" &&
+    mode !== "paths" &&
+    (all || d.BinaryBytes)
+  ) {
+    toast("コピーする原文がありません");
+    return;
+  }
+  if (!parts.length && !all && !d.BinaryBytes)
     parts.push({
       path: d.Path,
       start: line,

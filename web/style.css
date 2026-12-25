@@ -227,6 +227,17 @@ h2 {
   text-overflow: ellipsis;
   user-select: none;
 }
+section.binary {
+  padding-bottom: 0;
+}
+.binary h2 {
+  cursor: pointer;
+  margin: 0 0 2px;
+}
+#list button span {
+  margin-left: 6px;
+}
+#list button span,
 h2 span {
   float: right;
   color: #66768c;

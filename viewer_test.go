@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http/httptest"
+	"os"
 	"strings"
 	"testing"
 )
@@ -157,5 +158,44 @@ func TestDenseLine(t *testing.T) {
 	q.Generation = r.Generation
 	if next := runView(t, c, q); next.Hits != 1 || next.Resume != nil {
 		t.Fatal(next.Hits)
+	}
+}
+
+func TestBinaryMetadata(t *testing.T) {
+	root := t.TempDir()
+	movie := write(t, root, "a.mp4", "\x00secret")
+	if err := os.Truncate(movie, 1<<32); err != nil {
+		t.Fatal(err)
+	}
+	write(t, root, "b", strings.Repeat("a", probeSize)+"secret\x00")
+	write(t, root, "c", "\xffsecret")
+	text := strings.Repeat("a", probeSize-1) + "東京"
+	write(t, root, "d.png", text)
+	write(t, root, "e", "")
+	write(t, root, "f", strings.Repeat("f", 1<<20+1))
+	c := openCatalog(t, root)
+	if data, err := c.read("a.mp4", 1<<20); err != binaryFile(1<<32) || len(data) != probeSize {
+		t.Fatal(len(data), err)
+	}
+	r := runView(t, c, query{Batch: 3})
+	if r.Next != 3 || len(r.Docs) != 3 || r.Checked != 3 || len(r.Warnings) != 0 {
+		t.Fatal(r)
+	}
+	for i, size := range []int64{1 << 32, probeSize + 7, 7} {
+		d := r.Docs[i]
+		if d.BinaryBytes != size || d.Count != 0 || len(d.Chunks) != 0 || d.Version != "" {
+			t.Fatal(d)
+		}
+	}
+	if data, err := json.Marshal(r); err != nil || bytes.Contains(data, []byte("secret")) || len(data) > 2048 {
+		t.Fatal(len(data), err)
+	}
+	next := runView(t, c, query{Offset: r.Next, Generation: r.Generation})
+	if len(next.Docs) != 2 || next.Docs[0].Chunks[0].Lines[0] != text || next.Docs[1].BinaryBytes != 0 || len(next.Warnings) != 1 {
+		t.Fatal(next)
+	}
+	grep := runView(t, c, query{Grep: "secret"})
+	if len(grep.Docs) != 0 || grep.Checked != 5 || len(grep.Warnings) != 1 {
+		t.Fatal(grep)
 	}
 }

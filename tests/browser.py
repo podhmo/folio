@@ -369,6 +369,38 @@ def check_viewport(page, sample):
     anchored()
 
 
+def check_binary(page, sample):
+    media = sample / "media"
+    media.mkdir()
+    (media / "a.png").write_bytes(b"\x89PNG\r\n\x1a\n")
+    with (media / "b.mp4").open("wb") as f:
+        f.truncate(1 << 30)
+    (media / "c.txt").write_text("hello")
+    page.reload()
+    expect(page.locator("section").first).to_be_visible()
+    with page.expect_response("**/view"):
+        page.click("#refresh")
+    page.fill("#filter", "^media/")
+    expect(page.locator("section")).to_have_count(3)
+    expect(page.locator(".binary h2 span")).to_have_text(["8 B", "1 GiB"])
+    expect(page.locator("#list button span")).to_have_text(["8 B", "1 GiB"])
+    expect(page.locator("article img, article video, .binary code, .binary .gap")).to_have_count(0)
+    page.locator(".binary h2").last.click()
+    expect(page.locator("#location")).to_have_text("media/b.mp4")
+    for name in ["pos", "edit", "md", "raw"]:
+        expect(page.locator("#" + name)).to_be_disabled()
+    page.click("#path")
+    assert page.evaluate("navigator.clipboard.readText()") == "media/b.mp4"
+    page.select_option("#bulk", "raw")
+    assert page.evaluate("navigator.clipboard.readText()") == "hello"
+    page.click("#forward")
+    expect(page.locator("#location")).to_have_text("media/c.txt:1")
+    expect(page.locator("#edit")).to_be_enabled()
+    page.fill("#grep", "hello")
+    expect(page.locator("section")).to_have_count(1)
+    expect(page.locator("mark")).to_have_text("hello")
+
+
 def check_git(page, sample):
     page.reload()
     expect(page.locator("section").first).to_be_visible()
@@ -428,6 +460,7 @@ with tempfile.TemporaryDirectory() as tmp, sync_playwright() as pw:
         check_selection(page, sample)
         check_long_file(page, sample)
         check_viewport(page, sample)
+        check_binary(page, sample)
         if shutil.which("git"):
             check_git(page, sample)
         assert not errors, errors

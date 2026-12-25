@@ -60,6 +60,27 @@ func pattern(q query) (*regexp.Regexp, error) {
 	return regexp.Compile(s)
 }
 
+const probeSize = 8 << 10
+
+type binaryFile int64
+
+func (binaryFile) Error() string { return "binary / UTF-8 以外" }
+
+// A probe can end in the middle of a valid multi-byte character.
+func binaryPrefix(b []byte) bool {
+	if bytes.IndexByte(b, 0) >= 0 {
+		return true
+	}
+	if !utf8.Valid(b) {
+		i := len(b) - 1
+		for i > 0 && !utf8.RuneStart(b[i]) {
+			i--
+		}
+		return utf8.FullRune(b[i:]) || !utf8.Valid(b[:i])
+	}
+	return false
+}
+
 func (c *catalog) read(p string, fileLimit int64) ([]byte, error) {
 	f, err := c.root.Open(p)
 	if err != nil {
@@ -73,15 +94,29 @@ func (c *catalog) read(p string, fileLimit int64) ([]byte, error) {
 	if !st.Mode().IsRegular() {
 		return nil, fmt.Errorf("通常ファイル以外")
 	}
-	b, err := io.ReadAll(io.LimitReader(f, fileLimit+1))
+	b, err := io.ReadAll(io.LimitReader(f, probeSize))
 	if err != nil {
-		return nil, err
+		return b, err
+	}
+	if len(b) == probeSize {
+		if binaryPrefix(b) {
+			return b, binaryFile(st.Size())
+		}
+		if st.Size() > fileLimit {
+			return b, fmt.Errorf("%d MiB 超", fileLimit>>20)
+		}
+		buf := bytes.NewBuffer(b)
+		_, err = buf.ReadFrom(io.LimitReader(f, fileLimit+1-probeSize))
+		b = buf.Bytes()
+		if err != nil {
+			return b, err
+		}
 	}
 	if int64(len(b)) > fileLimit {
-		return nil, fmt.Errorf("%d MiB 超", fileLimit>>20)
+		return b, fmt.Errorf("%d MiB 超", fileLimit>>20)
 	}
 	if bytes.IndexByte(b, 0) >= 0 || !utf8.Valid(b) {
-		return b, fmt.Errorf("binary / UTF-8 以外")
+		return b, binaryFile(len(b))
 	}
 	return b, nil
 }
@@ -167,11 +202,11 @@ func (c *catalog) view(ctx context.Context, q query) (result, error) {
 			r.Next = i
 			break
 		}
-		if f.Size > fileLimit && cur == nil {
-			r.Warnings = append(r.Warnings, fmt.Sprintf("%s: %d MiB 超", f.Path, q.FileMiB))
-			continue
+		cost := f.Size
+		if cost > fileLimit {
+			cost = probeSize
 		}
-		if scanned+int(f.Size) > scanLimit {
+		if int64(scanned)+cost > scanLimit {
 			r.Limit = "読込 64 MiB"
 			r.Next = i
 			break
@@ -180,6 +215,13 @@ func (c *catalog) view(ctx context.Context, q query) (result, error) {
 		scanned += len(data)
 		if cur != nil && err != nil {
 			return r, fmt.Errorf("続行できません。再読み込みしてください: %w", err)
+		}
+		if length, ok := err.(binaryFile); ok {
+			if re == nil {
+				r.Docs = append(r.Docs, search.Document{Path: f.Path, BinaryBytes: int64(length), Change: changes[f.Path].label()})
+			}
+			r.Checked++
+			continue
 		}
 		if err != nil {
 			r.Warnings = append(r.Warnings, f.Path+": "+err.Error())

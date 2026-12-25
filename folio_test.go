@@ -103,7 +103,7 @@ func TestEnumeration(t *testing.T) {
 			write(t, root, "a/empty", "")
 			c := openCatalog(t, root)
 			r := runView(t, c, query{Cwd: "a", Grep: "hit", Before: 5, After: 5})
-			if r.Total != 5 || r.Checked != 4 || len(r.Docs) != 2 || r.Hits != 2 || len(r.Warnings) != 1 || r.Docs[1].Chunks[0].Lines[0] != "\tHiT" {
+			if r.Total != 5 || r.Checked != 5 || len(r.Docs) != 2 || r.Hits != 2 || len(r.Warnings) != 0 || r.Docs[1].Chunks[0].Lines[0] != "\tHiT" {
 				t.Fatalf("%+v", r)
 			}
 			if r := runView(t, c, query{Cwd: "a", Grep: "hit", Case: true}); r.Hits != 1 {

@@ -45,11 +45,31 @@ function blocks(fragment) {
   return result;
 }
 
+export function fileSize(bytes) {
+  const units = ["B", "KiB", "MiB", "GiB", "TiB"];
+  let i = 0;
+  while (bytes >= 1024 && i < units.length - 1) {
+    bytes /= 1024;
+    i++;
+  }
+  return Number(bytes.toFixed(1)) + " " + units[i];
+}
+
 export function sectionFor(d, i, rel, deferLayout, gapsUI) {
   const section = node("section");
   section.dataset.index = i;
   section.append(node("h2", rel));
   section.querySelector("h2").title = d.Path;
+  if (d.BinaryBytes) {
+    section.className = "binary";
+    const size = node(
+      "span",
+      (d.Change ? d.Change + "　" : "") + fileSize(d.BinaryBytes),
+    );
+    size.title = d.BinaryBytes.toLocaleString() + " B";
+    section.firstChild.prepend(size);
+    return section;
+  }
   const { gaps, restored } = appendChunks(section, d, 0, gapsUI);
   // Keep all source nodes searchable. Estimate offscreen height before wrapping.
   if (deferLayout) {
