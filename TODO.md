@@ -2,6 +2,15 @@
 
 ID は [試作時の台帳](https://github.com/podhmo/folio/blob/90a34e5/TODO.md) から継続する。現在の根拠は [検証記録](docs/findings.md) と [設計](DESIGN.md) にまとめた。
 
+## TODO-025　v0.1.0 の公開前チェック
+
+GitHub Release と自動生成のソースアーカイブのみ。バイナリ、配布用の設定、公開用 CI は追加しない。
+
+- [x] main の実装 `0af7679` を git archive から展開し、Go 1.27.5 で go mod verify、ビルド、race テスト、vet を実行する。
+- [x] Linux の Chromium で tests/browser.py と tests/reload.py を実行する。README の例で 6・11 行目を検索し、省略区間の展開、位置コピー、全文復帰を確認する。
+- [x] CLI の既定値、画面の操作、上限、監視と再読込の説明、試用手順、文書の参照先を点検する。
+- [x] 公開範囲と既知の制約を整理する。macOS の外部連携（001）、Firefox・Safari のコピー（002）、worktree の扱い（020）、スクリーンリーダー実機確認（021）は継続課題とする。
+
 ## 優先する試用と改善
 
 | ID | 優先度・状態 | 課題と完了条件 |
