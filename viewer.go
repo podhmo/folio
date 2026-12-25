@@ -132,7 +132,7 @@ func (c *catalog) read(p string, fileLimit int64) ([]byte, error) {
 }
 
 func (c *catalog) view(ctx context.Context, q query) (result, error) {
-	r := result{Push: c.updates.token != "", Root: c.root.Name(), Docs: []search.Document{}}
+	r := result{Push: c.updates.agent || c.updates.token != "", Root: c.root.Name(), Docs: []search.Document{}}
 	if min(q.Before, q.After) < 0 || max(q.Before, q.After) > 1000000 {
 		return r, fmt.Errorf("前後行は 0〜1000000")
 	}

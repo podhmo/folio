@@ -96,7 +96,6 @@ func (a *app) handler() http.Handler {
 		w.Header().Set("X-Content-Type-Options", "nosniff")
 		w.Header().Set("Cache-Control", "no-store")
 		if r.Host == a.host && r.Method == "POST" && r.URL.Path == "/reload" && r.Header.Get("Origin") == "" {
-			r.Body = http.MaxBytesReader(w, r.Body, 64<<10)
 			a.reload(w, r)
 			return
 		}

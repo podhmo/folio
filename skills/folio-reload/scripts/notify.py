@@ -1,9 +1,12 @@
 """Notify a local folio instance of saved paths. Python 3, standard library only."""
 import argparse
+import hashlib
 import http.client
 import json
 import os
 from pathlib import Path
+import socket
+import stat
 import sys
 
 
@@ -28,17 +31,47 @@ def batches(cwd, paths):
         yield bytes(batch) + b']}'
 
 
+class AgentConnection(http.client.HTTPConnection):
+    def __init__(self, path):
+        super().__init__("localhost", timeout=5)
+        self.path = path
+
+    def connect(self):
+        self.sock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+        self.sock.settimeout(self.timeout)
+        self.sock.connect(str(self.path))
+
+
+def agent_socket(cwd):
+    if sys.platform not in ("linux", "darwin"):
+        sys.exit("set FOLIO_PORT and FOLIO_RELOAD_TOKEN on this platform")
+    uid = os.geteuid()
+    directory = Path(f"/tmp/folio-{uid}")
+    missing = "no local folio agent found; start folio --agent in the project root"
+    try:
+        info = directory.lstat()
+    except FileNotFoundError:
+        sys.exit(missing)
+    if not stat.S_ISDIR(info.st_mode) or info.st_uid != uid or info.st_mode & 0o077:
+        sys.exit("unsafe folio agent directory")
+    for root in (cwd, *cwd.parents):
+        key = hashlib.sha256(os.fsencode(root)).hexdigest()[:32]
+        path = directory / (key + ".sock")
+        try:
+            info = path.lstat()
+        except FileNotFoundError:
+            continue
+        if not stat.S_ISSOCK(info.st_mode) or info.st_uid != uid:
+            sys.exit("unsafe folio agent socket")
+        return path
+    sys.exit(missing)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--cwd", type=Path, default=Path.cwd(), help="base for relative paths")
     parser.add_argument("paths", nargs="+")
     args = parser.parse_args()
-    port = os.getenv("FOLIO_PORT", "")
-    token = os.getenv("FOLIO_RELOAD_TOKEN", "")
-    if not port.isdecimal() or len(port) > 5 or not 1 <= int(port) <= 65535:
-        parser.error("set FOLIO_PORT to the local folio port (1-65535)")
-    if not token or not token.isascii() or not token.isprintable():
-        parser.error("set FOLIO_RELOAD_TOKEN to the server's notification token")
     if not args.cwd.is_dir():
         parser.error("--cwd must be an existing directory")
     paths = []
@@ -48,10 +81,23 @@ def main():
             parser.error("use file paths relative to --cwd without '..'")
         paths.append(path.as_posix())
 
-    headers = {"Authorization": "Bearer " + token, "Content-Type": "application/json"}
-    for data in batches(args.cwd.resolve(), paths):
-        # Direct loopback connection. Never forward credentials to a proxy or redirect.
-        conn = http.client.HTTPConnection("127.0.0.1", int(port), timeout=5)
+    cwd = args.cwd.resolve()
+    headers = {"Content-Type": "application/json"}
+    port = os.getenv("FOLIO_PORT", "")
+    token = os.getenv("FOLIO_RELOAD_TOKEN", "")
+    if port or token:
+        if not port.isdecimal() or len(port) > 5 or not 1 <= int(port) <= 65535:
+            parser.error("set FOLIO_PORT to the local folio port (1-65535)")
+        if not token or not token.isascii() or not token.isprintable():
+            parser.error("set FOLIO_RELOAD_TOKEN to the server's notification token")
+        headers["Authorization"] = "Bearer " + token
+    else:
+        endpoint = agent_socket(cwd)
+
+    for data in batches(cwd, paths):
+        # Direct connection. Never forward credentials to a proxy or redirect.
+        conn = (http.client.HTTPConnection("127.0.0.1", int(port), timeout=5)
+                if port else AgentConnection(endpoint))
         try:
             conn.request("POST", "/reload", data, headers)
             status = conn.getresponse().status
@@ -66,4 +112,4 @@ if __name__ == "__main__":
     try:
         main()
     except (OSError, http.client.HTTPException, ValueError):
-        sys.exit("folio reload failed. Check the local server, port and batch size.")
+        sys.exit("folio reload failed. Check the local server, notification settings and batch size.")

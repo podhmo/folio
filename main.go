@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"embed"
 	"encoding/json"
+	"errors"
 	"flag"
 	"fmt"
 	"log"
@@ -12,8 +13,10 @@ import (
 	"net/http"
 	"os"
 	"os/exec"
+	"os/signal"
 	"runtime"
 	"strconv"
+	"syscall"
 	"time"
 )
 
@@ -21,6 +24,7 @@ import (
 var assets embed.FS
 
 func main() {
+	agent := flag.Bool("agent", false, "accept local folio-reload skill notifications (Linux/macOS)")
 	cacheMiB := flag.Int64("thumbnail-cache-mib", 256, "disk budget for image previews in MiB (0 disables disk cache)")
 	port := flag.Int("port", 0, "loopback port")
 	headless := flag.Bool("no-browser", false, "print URL only")
@@ -83,6 +87,20 @@ func main() {
 	if err != nil {
 		log.Fatal(err)
 	}
+	if *agent {
+		stop, err := c.startAgent()
+		if err != nil {
+			log.Fatal(err)
+		}
+		defer stop()
+		signals := make(chan os.Signal, 1)
+		signal.Notify(signals, os.Interrupt, syscall.SIGTERM)
+		defer signal.Stop(signals)
+		go func() {
+			<-signals
+			ln.Close()
+		}()
+	}
 	a := app{c, ln.Addr().String(), map[string][]string{"open": {opener, "{path}"}, "edit": edit}}
 	url := "http://" + a.host + "/"
 	fmt.Fprintln(os.Stderr, url)
@@ -94,5 +112,7 @@ func main() {
 		}()
 	}
 	server := http.Server{Handler: a.handler(), ReadHeaderTimeout: 5 * time.Second}
-	log.Fatal(server.Serve(ln))
+	if err := server.Serve(ln); !errors.Is(err, net.ErrClosed) {
+		log.Fatal(err)
+	}
 }

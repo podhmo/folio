@@ -22,6 +22,7 @@ const maxReloadPaths = 1000
 // The token authorizes notifications only. Never return path-specific results.
 type updates struct {
 	token string
+	agent bool
 	mu    sync.Mutex
 	subs  map[*subscription]bool
 }
@@ -56,6 +57,13 @@ func (c *catalog) reload(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "forbidden", 403)
 		return
 	}
+	c.acceptReload(w, r)
+}
+
+// The loopback endpoint authenticates with a token, the Unix socket by its
+// private parent directory. Both transports enforce the same request limits.
+func (c *catalog) acceptReload(w http.ResponseWriter, r *http.Request) {
+	r.Body = http.MaxBytesReader(w, r.Body, 64<<10)
 	var batch struct {
 		Cwd   string
 		Paths []string

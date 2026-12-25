@@ -6,6 +6,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+from urllib.error import HTTPError
 from urllib.parse import urlsplit
 from urllib.request import Request, urlopen
 
@@ -197,6 +198,74 @@ def check(browser, root, url):
     assert not errors, errors
 
 
+def check_agent(browser, binary, root):
+    # No port, token or common working directory shared between processes.
+    script = Path.cwd() / ".agents/skills/folio-reload/scripts/notify.py"
+    env = {k: v for k, v in os.environ.items() if not k.startswith("FOLIO_")}
+    docs = root / "docs"
+    docs.mkdir(parents=True)
+    other = root.with_name("sibling")
+    other.mkdir()
+    note = docs / "読み方 メモ.md"
+    note.write_text("before")
+    cmd = [binary, "--agent", "--no-browser", root]
+
+    def notify(folder):
+        return subprocess.run([sys.executable, "-I", script, "--", note.name],
+                              cwd=folder, env=env, capture_output=True, timeout=10)
+
+    def start():
+        return subprocess.Popen(cmd, env=env, stderr=subprocess.PIPE, text=True)
+
+    server = start()
+    try:
+        url = server.stderr.readline().strip()
+        assert url.startswith("http://127.0.0.1:"), url
+        duplicate = subprocess.run(cmd, env=env, capture_output=True, timeout=5)
+        assert duplicate.returncode and b"already running" in duplicate.stderr
+        assert notify(other).returncode != 0
+        try:
+            urlopen(Request(url + "reload", b'{"paths":["docs/a.md"]}'), timeout=5)
+            raise AssertionError("HTTP reload must still require a token")
+        except HTTPError as e:
+            assert e.code == 403
+        tab = browser.new_page()
+        tab.goto(url)
+        expect(tab.locator("#watch")).to_have_attribute("data-ready", "true")
+        expect(tab.locator("code")).to_have_text("before")
+        note.write_text("from another shell")
+        assert notify(docs).returncode == 0
+        expect(tab.locator("code")).to_have_text("from another shell")
+        # A closer root takes precedence without disturbing the parent's tab.
+        nested = subprocess.Popen([*cmd[:-1], docs], env=env, stderr=subprocess.PIPE, text=True)
+        try:
+            inner = browser.new_page()
+            inner.goto(nested.stderr.readline().strip())
+            expect(inner.locator("#watch")).to_have_attribute("data-ready", "true")
+            note.write_text("nested root only")
+            assert notify(docs).returncode == 0
+            expect(inner.locator("code")).to_have_text("nested root only")
+            expect(tab.locator("code")).to_have_text("from another shell")
+            inner.close()
+        finally:
+            nested.terminate()
+            nested.wait(timeout=5)
+        assert notify(docs).returncode == 0
+        expect(tab.locator("code")).to_have_text("nested root only")
+        tab.close()
+
+        # A crash leaves a stale socket. A restart must be able to replace it.
+        server.kill()
+        server.wait(timeout=5)
+        server = start()
+        assert server.stderr.readline().startswith("http://127.0.0.1:")
+        assert notify(docs).returncode == 0
+    finally:
+        server.terminate()
+        server.wait(timeout=5)
+    assert notify(docs).returncode != 0
+
+
 with tempfile.TemporaryDirectory() as tmp, sync_playwright() as pw:
     binary = Path(tmp) / "folio"
     subprocess.run(["go", "build", "-o", binary, "."], check=True)
@@ -210,6 +279,8 @@ with tempfile.TemporaryDirectory() as tmp, sync_playwright() as pw:
     try:
         browser = pw.chromium.launch(executable_path=shutil.which("chromium"))
         check(browser, root, server.stderr.readline().strip())
+        if sys.platform in ("linux", "darwin"):
+            check_agent(browser, binary, Path(tmp) / "agent root")
         browser.close()
         print("live reload passed")
     finally:
