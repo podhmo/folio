@@ -30,7 +30,7 @@ type query struct {
 	Offset, Batch, FileMiB        int
 	Generation                    uint64
 	Exploration                   *exploration
-	Cwd, Filter, Sort, Grep       string
+	Cwd, Filter, Sort, Grep, Git  string
 	Before, After                 int
 	Reverse, Regex, Case, Refresh bool
 }
@@ -124,7 +124,25 @@ func (c *catalog) view(ctx context.Context, q query) (result, error) {
 	if q.Offset == 0 && q.Resume == nil {
 		r.Warnings = slices.Clone(idx.warnings)
 	}
-	files, dirs := filter(idx.files, q)
+	candidates := idx.files
+	var changes map[string]change
+	if q.Git != "" {
+		mask, ok := gitModes[q.Git]
+		if !ok {
+			return r, fmt.Errorf("不明な Git 条件")
+		}
+		changes, err = idx.gitChanges(ctx, c.root.Name())
+		if err != nil {
+			return r, err
+		}
+		candidates = nil
+		for _, f := range idx.files {
+			if changes[f.Path]&mask != 0 {
+				candidates = append(candidates, f)
+			}
+		}
+	}
+	files, dirs := filter(candidates, q)
 	r.Total = len(files)
 	r.Dirs = dirs
 	if q.Offset < 0 || q.Offset > len(files) {
@@ -189,6 +207,7 @@ func (c *catalog) view(ctx context.Context, q query) (result, error) {
 			page = search.Project(len(src.Lines), hits, pos, q.Before, q.After, q.Rows, search.MaxHits)
 		}
 		d := src.Excerpt(f.Path, page.Ranges, page.Matches)
+		d.Change = changes[f.Path].label()
 		n, b := d.Size()
 		switch {
 		case size+b > displayLimit && len(r.Docs) > 0:

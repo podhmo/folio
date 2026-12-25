@@ -115,7 +115,8 @@ export function appendChunks(
   title.prepend(
     node(
       "span",
-      d.Count +
+      (d.Change ? d.Change + "　" : "") +
+        d.Count +
         " 行" +
         (d.Hits ? "　" + d.Hits + " 件" : "") +
         (d.Partial ? "　続きあり" : ""),

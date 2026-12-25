@@ -150,6 +150,7 @@ function update(delay = 0, refresh = false, continuation = null) {
       FileMiB: fileMiB,
       Cwd: cwd,
       Filter: $("filter").value,
+      Git: $("git").value,
       Sort: $("sort").value,
       Reverse: pressed("reverse"),
       Grep: $("grep").value,
@@ -164,6 +165,7 @@ function update(delay = 0, refresh = false, continuation = null) {
     try {
       const scope = JSON.stringify([
         query.Cwd,
+        query.Git,
         query.Batch,
         query.Rows,
         query.FileMiB,
@@ -174,7 +176,7 @@ function update(delay = 0, refresh = false, continuation = null) {
         ["Grep", "Regex", "Case"].every((k) => previousQuery[k] === query[k]);
       const sameCandidates =
         samePattern &&
-        ["Filter", "Sort", "Reverse", "Exploration"].every(
+        ["Git", "Filter", "Sort", "Reverse", "Exploration"].every(
           (k) => previousQuery[k] === query[k],
         );
       const targetHits = depth > 1 && sameCandidates ? marks.length : 0;
@@ -270,6 +272,7 @@ $("toggle").onclick = () => {
     side.hidden = !side.hidden;
   });
 };
+$("git").onchange = () => update(0, true);
 $("refresh").onclick = () => update(0, true);
 
 let lastPath;

@@ -33,6 +33,7 @@ type Chunk struct {
 	Lines []string
 }
 type Document struct {
+	Change        string `json:",omitempty"`
 	Path, Version string
 	Count, Hits   int
 	Chunks        []Chunk

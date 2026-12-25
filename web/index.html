@@ -39,6 +39,17 @@
           placeholder="ファイルを絞り込み　例　.go$ !_test.go$"
           autocomplete="off"
         />
+        <select
+          id="git"
+          aria-label="Git の変更"
+          title="Git の変更で絞り込み。本文は作業ツリーの内容です"
+        >
+          <option value="">全ファイル</option>
+          <option value="changes">Git 変更すべて</option>
+          <option value="unstaged">未ステージ</option>
+          <option value="staged">ステージ済み</option>
+          <option value="untracked">未追跡</option>
+        </select>
         <select id="sort" aria-label="並び順">
           <option value="path">相対パス</option>
           <option value="name">ファイル名</option>

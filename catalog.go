@@ -33,6 +33,8 @@ type exploration struct {
 	NoIgnore bool
 }
 type snapshot struct {
+	gitMu      sync.Mutex
+	changes    map[string]change
 	generation uint64
 	options    exploration
 	files      []file
@@ -69,7 +71,10 @@ func enumeration(opts exploration) ([]string, error) {
 }
 
 func (c *catalog) index(requested *exploration, refresh bool) (*snapshot, error) {
-	opts := exploration{Exclude: c.exclude}
+	opts := exploration{}
+	if c.explicit == nil {
+		opts.Exclude = c.exclude
+	}
 	if requested != nil {
 		if c.explicit != nil {
 			return nil, fmt.Errorf("明示ファイルの探索設定は変更できません")

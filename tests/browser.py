@@ -13,7 +13,7 @@ def check(page, record, sample):
     def fill(name, value):
         with page.expect_response("**/view"):
             page.fill("#" + name, value)
-        page.wait_for_function("document.querySelector('#count').textContent !== '読込中…'")
+        expect(page.locator("#count")).not_to_have_text("読込中…")
 
     def clipboard():
         return page.evaluate("navigator.clipboard.readText()")
@@ -369,6 +369,36 @@ def check_viewport(page, sample):
     anchored()
 
 
+def check_git(page, sample):
+    page.reload()
+    expect(page.locator("section").first).to_be_visible()
+    page.select_option("#git", "changes")
+    expect(page.locator("#notice")).to_contain_text("全ファイル")
+    page.select_option("#git", "")
+    expect(page.locator("#count")).to_contain_text("表示")
+    subprocess.run(["git", "init", "-q"], cwd=sample, check=True)
+    target = sample / "review.txt"
+    target.write_text("index only\n")
+    subprocess.run(["git", "add", "review.txt"], cwd=sample, check=True)
+    target.write_text("worktree only\n")
+    page.select_option("#git", "staged")
+    expect(page.locator("section")).to_have_count(1)
+    expect(page.locator("h2")).to_contain_text("ステージ済み＋未ステージ")
+    expect(page.locator("code")).to_have_text("worktree only")
+    page.fill("#filter", "^review")
+    page.select_option("#git", "untracked")
+    expect(page.locator("section")).to_have_count(0)
+    (sample / "review-new.txt").write_text("untracked text\n")
+    page.click("#refresh")
+    expect(page.locator("h2")).to_contain_text("未追跡")
+    page.select_option("#git", "changes")
+    expect(page.locator("section")).to_have_count(2)
+    page.fill("#grep", "worktree")
+    expect(page.locator("mark")).to_have_text("worktree")
+    page.select_option("#git", "unstaged")
+    expect(page.locator("#count")).to_contain_text("1 候補")
+
+
 with tempfile.TemporaryDirectory() as tmp, sync_playwright() as pw:
     binary = pathlib.Path(tmp) / "folio"
     record = pathlib.Path(tmp) / "args"
@@ -398,6 +428,8 @@ with tempfile.TemporaryDirectory() as tmp, sync_playwright() as pw:
         check_selection(page, sample)
         check_long_file(page, sample)
         check_viewport(page, sample)
+        if shutil.which("git"):
+            check_git(page, sample)
         assert not errors, errors
         browser.close()
         print("browser smoke test passed")
