@@ -19,6 +19,15 @@ body {
   flex-direction: column;
   min-width: 780px;
 }
+body.text-only {
+  min-width: 0;
+}
+body.text-only > header,
+body.text-only > #paging,
+body.text-only > main > aside,
+body.text-only > footer {
+  display: none;
+}
 header {
   padding: 0 16px 11px;
   border-bottom: 1px solid var(--edge);

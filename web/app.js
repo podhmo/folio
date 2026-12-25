@@ -47,7 +47,7 @@ $("close").onclick = () => document.querySelector("dialog").close();
 $("help").onclick = () =>
   show(
     `f  パス     /  grep     Esc  閲覧に戻る
-b  目次を開閉して本文の幅を切り替える
+b  目次を開閉    z  本文のみ表示／解除（Esc でも解除）
 j / k  上下スクロール    J / K  次・前のファイル
 n / N  次・前の一致      + / -  前後行を増減
 e  エディタ    o  開く    y  位置をコピー
@@ -347,6 +347,16 @@ for (const id of ["regex", "exact", "reverse", "wrap"]) {
     update();
   };
 }
+function textOnly() {
+  return document.body.classList.contains("text-only");
+}
+function setTextOnly(enabled) {
+  if (textOnly() === enabled) return;
+  reflow(() => document.body.classList.toggle("text-only", enabled));
+  view.focus({ preventScroll: true });
+  if (!enabled && !$("sidebar").hidden) revealCurrentEntry();
+}
+
 $("toggle").onclick = () => {
   const side = $("sidebar");
   if (side.contains(document.activeElement))
@@ -573,7 +583,7 @@ function follow(i) {
   const entry = list.children[i];
   entry.classList.add("active");
   entry.setAttribute("aria-current", "location");
-  if (!$("sidebar").hidden) revealCurrentEntry();
+  if (!textOnly() && !$("sidebar").hidden) revealCurrentEntry();
 }
 function revealCurrentEntry() {
   const entry = list.children[viewport];
@@ -758,20 +768,28 @@ document.addEventListener("keydown", (e) => {
   )
     return;
   if (e.key === "Escape") {
+    setTextOnly(false);
     view.focus();
     return;
   }
   if (e.target.matches("input,select,textarea") || e.target.isContentEditable)
     return;
   switch (e.key) {
+    case "z":
+      if (!e.repeat) setTextOnly(!textOnly());
+      break;
     case "b":
-      if (!e.repeat) $("toggle").click();
+      if (e.repeat) break;
+      if (textOnly()) {
+        setTextOnly(false);
+        if (!$("sidebar").hidden) break;
+      }
+      $("toggle").click();
       break;
     case "f":
-      $("filter").focus();
-      break;
     case "/":
-      $("grep").focus();
+      setTextOnly(false);
+      $(e.key === "f" ? "filter" : "grep").focus();
       break;
     case "j":
     case "k":
