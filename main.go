@@ -28,6 +28,7 @@ func main() {
 	cacheMiB := flag.Int64("thumbnail-cache-mib", 256, "disk budget for image previews in MiB (0 disables disk cache)")
 	port := flag.Int("port", 0, "loopback port")
 	headless := flag.Bool("no-browser", false, "print URL only")
+	native := flag.Bool("gui", false, "read in a native window (experimental)")
 	defaults := flag.Bool("default-excludes", true, "skip .git and node_modules directories")
 	var exclude []string
 	flag.Func("exclude-dir", "prune directory name or ./relative/path (repeatable)", func(s string) error {
@@ -83,6 +84,13 @@ func main() {
 	if json.Unmarshal([]byte(*editor), &edit) != nil || len(edit) == 0 {
 		log.Fatal("--edit requires a JSON array of arguments")
 	}
+	commands := map[string][]string{"open": {opener, "{path}"}, "edit": edit}
+	if *native {
+		if err := runGUI(&app{catalog: c, commands: commands}); err != nil {
+			log.Fatal(err)
+		}
+		return
+	}
 	ln, err := net.Listen("tcp", "127.0.0.1:"+strconv.Itoa(*port))
 	if err != nil {
 		log.Fatal(err)
@@ -101,7 +109,7 @@ func main() {
 			ln.Close()
 		}()
 	}
-	a := app{c, ln.Addr().String(), map[string][]string{"open": {opener, "{path}"}, "edit": edit}}
+	a := app{c, ln.Addr().String(), commands}
 	url := "http://" + a.host + "/"
 	fmt.Fprintln(os.Stderr, url)
 	if !*headless {

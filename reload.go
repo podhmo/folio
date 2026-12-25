@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"crypto/subtle"
 	"encoding/json"
 	"errors"
@@ -126,18 +127,32 @@ type eventRequest struct {
 // as /view. Each line is a complete JSON message, including the ready marker.
 func (c *catalog) events(w http.ResponseWriter, r *http.Request) {
 	var req eventRequest
-	if json.NewDecoder(r.Body).Decode(&req) != nil || !slices.Contains([]string{"", "md", "all"}, req.Watch) {
+	if json.NewDecoder(r.Body).Decode(&req) != nil {
 		http.Error(w, "invalid subscription", 400)
 		return
 	}
-	idx, err := c.index(req.Exploration, false)
+	flush := http.NewResponseController(w)
+	err := c.follow(r.Context(), req, func(v any) bool {
+		w.Header().Set("Content-Type", "application/x-ndjson")
+		return json.NewEncoder(w).Encode(v) == nil && flush.Flush() == nil
+	})
 	if err != nil {
 		http.Error(w, err.Error(), 400)
-		return
+	}
+}
+
+// follow sends a ready message, then batches of changed paths, until ctx ends
+// or send reports false. It returns an error only before the ready message.
+func (c *catalog) follow(ctx context.Context, req eventRequest, send func(v any) bool) error {
+	if !slices.Contains([]string{"", "md", "all"}, req.Watch) {
+		return errors.New("invalid subscription")
+	}
+	idx, err := c.index(req.Exploration, false)
+	if err != nil {
+		return err
 	}
 	if req.Cwd != "" && !fs.ValidPath(req.Cwd) {
-		http.Error(w, "invalid cwd", 400)
-		return
+		return errors.New("invalid cwd")
 	}
 	s := &subscription{accept: req.matcher(c.explicit), wake: make(chan struct{}, 1), pending: map[string]bool{}}
 	known := map[string]bool{}
@@ -160,33 +175,29 @@ func (c *catalog) events(w http.ResponseWriter, r *http.Request) {
 	if req.Watch != "" {
 		watcher, err = c.watch(req, idx.options, s.accept)
 		if err != nil {
-			http.Error(w, err.Error(), 400)
-			return
+			return err
 		}
 		defer watcher.Close()
 		changes, failures = watcher.Events, watcher.Errors
 	}
-	w.Header().Set("Content-Type", "application/x-ndjson")
-	flush := http.NewResponseController(w)
-	send := func(v any) bool { return json.NewEncoder(w).Encode(v) == nil && flush.Flush() == nil }
 	if !send(map[string]bool{"ready": true}) {
-		return
+		return nil
 	}
 	pending := map[string]bool{}
 	var tick <-chan time.Time
 	for {
 		select {
-		case <-r.Context().Done():
-			return
+		case <-ctx.Done():
+			return nil
 		case <-failures:
-			return
+			return nil
 		case e, ok := <-changes:
 			if !ok {
-				return
+				return nil
 			}
 			if err := watcher.handle(e, known, pending); err != nil {
 				send(map[string]string{"error": err.Error()})
-				return
+				return nil
 			}
 		case <-s.wake:
 			u.mu.Lock()
@@ -194,12 +205,12 @@ func (c *catalog) events(w http.ResponseWriter, r *http.Request) {
 			clear(s.pending)
 			u.mu.Unlock()
 		case <-tick:
-			paths, err := c.discover(r.Context(), idx.options, known, pending)
+			paths, err := c.discover(ctx, idx.options, known, pending)
 			if err != nil {
-				return
+				return nil
 			}
 			if len(paths) > 0 && !send(map[string]any{"paths": paths}) {
-				return
+				return nil
 			}
 			clear(pending)
 			tick = nil
