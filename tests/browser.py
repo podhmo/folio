@@ -22,25 +22,46 @@ def check_page_search(page):
     count = page.locator("#findCount")
     def highlighted():
         return page.evaluate("String([...CSS.highlights.get('page-match')][0])")
+    def match_count():
+        return page.evaluate("CSS.highlights.get('page-matches')?.size || 0")
+
     field.fill("C W")
     expect(count).to_have_text("1/1")
     assert highlighted() == "c W"  # crosses the grep mark boundary
     expect(page.locator("#hits")).to_have_text("1/2")
     field.fill("string")
     expect(count).to_have_text("1/4")
+    assert match_count() == 4
+    assert page.evaluate("""() => {
+        const all = CSS.highlights.get('page-matches');
+        const active = CSS.highlights.get('page-match');
+        window.previousMatches = all;
+        return active.priority > all.priority && [...all].every(r =>
+            r.startContainer.data.slice(r.startOffset, r.endOffset) === 'string');
+    }""")
     page.keyboard.press("Shift+Enter")
     expect(count).to_have_text("4/4")
+    assert page.evaluate("""() => {
+        const last = [...window.previousMatches].at(-1);
+        const [active] = CSS.highlights.get('page-match');
+        return window.previousMatches === CSS.highlights.get('page-matches') &&
+            active.startContainer === last.startContainer && active.startOffset === last.startOffset;
+    }""")
+    page.evaluate("delete window.previousMatches")
     page.keyboard.press("Enter")
     expect(count).to_have_text("1/4")
     field.fill("[")
     expect(count).to_have_text("1/1")
     field.fill("Fields")
     expect(count).to_have_text("0 件")
+    assert match_count() == 0
     page.locator(".gap").nth(1).click()
     expect(count).to_have_text("1/1")
     assert highlighted() == "Fields"
+    assert match_count() == 1
     page.click("h2 .fold")
     expect(count).to_have_text("0 件")
+    assert match_count() == 0
     page.click("h2 .fold")
     expect(count).to_have_text("1/1")
     field.focus()
@@ -48,6 +69,7 @@ def check_page_search(page):
     expect(page.locator("#findBar")).to_be_hidden()
     expect(page.locator("header")).to_be_hidden()
     assert not page.evaluate("CSS.highlights.has('page-match')")
+    assert match_count() == 0
     expect(page.locator("#grep")).to_have_value("^func ")
     expect(page.locator("#hits")).to_have_text("2 件")
     page.keyboard.press("Escape")
@@ -391,6 +413,15 @@ def check_interrupted_render(page, sample):
     expect(page.locator("code").last).to_have_text("last line")
     page.keyboard.press("Escape")
     page.keyboard.press("/")
+    page.fill("#findText", "body")
+    expect(page.locator("#findCount")).to_have_text("1/11999")
+    page.keyboard.press("Shift+Enter")
+    expect(page.locator("#findCount")).to_have_text("11999/11999")
+    page.wait_for_function("""() => {
+        const hits = CSS.highlights.get('page-matches');
+        return hits.size < 11999 && [...hits].some(r =>
+            r.startContainer.parentElement.closest('.line').dataset.line === '11999');
+    }""")
     page.fill("#findText", "last line")
     expect(page.locator("code").last).to_be_in_viewport()
     page.keyboard.press("Escape")

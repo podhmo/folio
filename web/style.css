@@ -341,13 +341,23 @@ mark.active {
   text-align: center;
   font-variant-numeric: tabular-nums;
 }
-::highlight(page-match) {
-  background-color: #86efd3;
+::highlight(page-matches) {
+  background-color: #adf3d6;
   color: #073a32;
 }
+::highlight(page-match) {
+  background-color: #007354;
+  color: white;
+}
+code.page-matches {
+  background-color: #adf3d6;
+}
 code.page-match {
-  background-color: #86efd3;
-  color: #073a32;
+  background-color: #007354;
+  color: white;
+}
+code.page-match mark {
+  color: #283448;
 }
 footer {
   padding: 7px 14px;

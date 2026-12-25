@@ -1,19 +1,77 @@
-// Search rendered source lines, including text split by grep's <mark> nodes.
-// Only the current occurrence needs a DOM Range.
-function occurrence(code, start, end) {
+// Match offsets and DOM text nodes both use UTF-16. Walk each line once,
+// even when grep split it into many text nodes and <mark> elements.
+function* occurrences(code, offsets, length) {
   const walker = document.createTreeWalker(code, NodeFilter.SHOW_TEXT);
-  const range = new Range();
-  let offset = 0;
-  while (walker.nextNode()) {
-    const node = walker.currentNode;
-    const next = offset + node.length;
-    if (offset <= start && start < next) range.setStart(node, start - offset);
-    if (end <= next) {
-      range.setEnd(node, end - offset);
-      return range;
+  let node = walker.nextNode(),
+    base = 0;
+  for (const start of offsets) {
+    while (base + node.length <= start) {
+      base += node.length;
+      node = walker.nextNode();
     }
-    offset = next;
+    const startContainer = node,
+      startOffset = start - base;
+    const end = start + length;
+    while (base + node.length < end) {
+      base += node.length;
+      node = walker.nextNode();
+    }
+    yield {
+      startContainer,
+      startOffset,
+      endContainer: node,
+      endOffset: end - base,
+    };
   }
+}
+
+const canHighlight =
+  CSS.highlights && globalThis.Highlight && globalThis.StaticRange;
+
+function highlightMatches(view, lines, total, length) {
+  if (!canHighlight) {
+    for (const { code } of lines) code.classList.add("page-matches");
+    return () => {
+      for (const { code } of lines) code.classList.remove("page-matches");
+    };
+  }
+  const matches = new Highlight();
+  CSS.highlights.set("page-matches", matches);
+  function add({ code, offsets }) {
+    const ranges = [];
+    for (const point of occurrences(code, offsets, length)) {
+      const range = new StaticRange(point);
+      matches.add(range);
+      ranges.push(range);
+    }
+    return ranges;
+  }
+  if (total <= 4096) {
+    for (const line of lines) add(line);
+    return () => CSS.highlights.delete("page-matches");
+  }
+
+  // Keep every hit navigable without retaining a range for every offscreen hit.
+  const byCode = new Map(lines.map((line) => [line.code, line]));
+  const observer = new IntersectionObserver(
+    (entries) => {
+      if (CSS.highlights.get("page-matches") !== matches) return;
+      for (const { target, isIntersecting } of entries) {
+        const line = byCode.get(target);
+        if (isIntersecting && !line.ranges) line.ranges = add(line);
+        if (!isIntersecting && line.ranges) {
+          for (const range of line.ranges) matches.delete(range);
+          line.ranges = null;
+        }
+      }
+    },
+    { root: view, rootMargin: "400px 0px" },
+  );
+  for (const { code } of lines) observer.observe(code);
+  return () => {
+    observer.disconnect();
+    CSS.highlights.delete("page-matches");
+  };
 }
 
 export function pageSearch(view) {
@@ -25,7 +83,8 @@ export function pageSearch(view) {
   let lines = [],
     total = 0,
     index = -1,
-    current;
+    current,
+    clearMatches;
   function show(scroll) {
     CSS.highlights?.delete("page-match");
     current?.code.classList.remove("page-match");
@@ -41,10 +100,15 @@ export function pageSearch(view) {
     const { code, offsets } = line;
     const start = offsets[index - line.base];
     current = { code, start };
-    const range = occurrence(code, start, start + input.value.length);
-    if (CSS.highlights && globalThis.Highlight)
-      CSS.highlights.set("page-match", new Highlight(range));
-    else code.classList.add("page-match");
+    const [point] = occurrences(code, [start], input.value.length);
+    const range = new Range();
+    range.setStart(point.startContainer, point.startOffset);
+    range.setEnd(point.endContainer, point.endOffset);
+    if (canHighlight) {
+      const active = new Highlight(range);
+      active.priority = 1;
+      CSS.highlights.set("page-match", active);
+    } else code.classList.add("page-match");
     if (!scroll) return;
     const rect = range.getBoundingClientRect();
     const box = view.getBoundingClientRect();
@@ -55,11 +119,16 @@ export function pageSearch(view) {
       view.scrollLeft += (rect.left - box.left - box.width / 2) / zoom;
   }
 
-  function refresh(scroll = false) {
-    if (bar.hidden) return;
+  function reset() {
+    clearMatches?.();
+    clearMatches = null;
     lines = [];
     total = 0;
     index = -1;
+  }
+  function refresh(scroll = false) {
+    if (bar.hidden) return;
+    reset();
     if (input.value) {
       const pattern = new RegExp(
         input.value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"),
@@ -79,7 +148,10 @@ export function pageSearch(view) {
         total += offsets.length;
       }
     }
-    if (index < 0 && total) index = 0;
+    if (total) {
+      clearMatches = highlightMatches(view, lines, total, input.value.length);
+      if (index < 0) index = 0;
+    }
     show(scroll);
   }
 
@@ -91,9 +163,7 @@ export function pageSearch(view) {
   function close() {
     if (bar.hidden) return false;
     bar.hidden = true;
-    lines = [];
-    total = 0;
-    index = -1;
+    reset();
     show(false);
     view.focus({ preventScroll: true });
     return true;
