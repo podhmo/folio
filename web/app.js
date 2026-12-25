@@ -47,6 +47,7 @@ $("close").onclick = () => document.querySelector("dialog").close();
 $("help").onclick = () =>
   show(
     `f  パス     /  grep     Esc  閲覧に戻る
+b  目次を開閉して本文の幅を切り替える
 j / k  上下スクロール    J / K  次・前のファイル
 n / N  次・前の一致      + / -  前後行を増減
 e  エディタ    o  開く    y  位置をコピー
@@ -347,10 +348,15 @@ for (const id of ["regex", "exact", "reverse", "wrap"]) {
   };
 }
 $("toggle").onclick = () => {
-  const side = document.querySelector("aside");
+  const side = $("sidebar");
+  if (side.contains(document.activeElement))
+    view.focus({ preventScroll: true });
   reflow(() => {
     side.hidden = !side.hidden;
+    $("toggle").setAttribute("aria-expanded", String(!side.hidden));
+    $("toggle").title = side.hidden ? "目次を開く (b)" : "目次を閉じる (b)";
   });
+  if (!side.hidden) revealCurrentEntry();
 };
 $("git").onchange = () => update(0, true);
 $("refresh").onclick = () => update(0, true);
@@ -567,6 +573,11 @@ function follow(i) {
   const entry = list.children[i];
   entry.classList.add("active");
   entry.setAttribute("aria-current", "location");
+  if (!$("sidebar").hidden) revealCurrentEntry();
+}
+function revealCurrentEntry() {
+  const entry = list.children[viewport];
+  if (!entry) return;
   const rect = entry.getBoundingClientRect(),
     box = list.getBoundingClientRect();
   if (rect.top < box.top || rect.bottom > box.bottom)
@@ -753,6 +764,9 @@ document.addEventListener("keydown", (e) => {
   if (e.target.matches("input,select,textarea") || e.target.isContentEditable)
     return;
   switch (e.key) {
+    case "b":
+      if (!e.repeat) $("toggle").click();
+      break;
     case "f":
       $("filter").focus();
       break;

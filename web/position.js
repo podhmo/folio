@@ -4,7 +4,7 @@ export function capture(view, docs) {
   const box = view.getBoundingClientRect();
   const scale = view.currentCSSZoom || 1;
   const target = document
-    .elementFromPoint(box.left + 20 * scale, box.top + 50 * scale)
+    .elementFromPoint(Math.max(0, box.left) + 20 * scale, box.top + 50 * scale)
     ?.closest(".line,.gap");
   if (!target || !view.contains(target)) return null;
   const section = target.closest("section");

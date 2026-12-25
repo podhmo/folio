@@ -20,7 +20,15 @@
             <path d="M3 6v15h13M7 3h13v14H7zM10 8h7m-7 4h4" /></svg
           >folio</strong
         >
-        <button id="toggle" title="一覧を切り替え">◧</button>
+        <button
+          id="toggle"
+          aria-controls="sidebar"
+          aria-expanded="true"
+          aria-keyshortcuts="b"
+          title="目次を閉じる (b)"
+        >
+          目次
+        </button>
         <nav id="crumb"></nav>
         <select id="dirs" aria-label="子ディレクトリ"></select>
         <button id="refresh" title="全体を再読み込み">↻</button>
@@ -107,7 +115,7 @@
       <button id="more" hidden>続きを読み込む ↓</button>
     </div>
     <main>
-      <aside>
+      <aside id="sidebar" aria-label="ファイルの目次">
         <div class="bar">
           <b id="count"></b><span class="grow"></span
           ><button id="back" title="前のファイル">↑</button
