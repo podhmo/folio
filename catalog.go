@@ -21,6 +21,7 @@ type file struct {
 	Path           string
 	Size, Modified int64
 	Order          int
+	CommitOrder    int64
 }
 type catalog struct {
 	updates           updates
@@ -39,6 +40,7 @@ type exploration struct {
 type snapshot struct {
 	gitMu      sync.Mutex
 	changes    map[string]change
+	commits    map[string]int64
 	generation uint64
 	options    exploration
 	files      []file
@@ -193,7 +195,7 @@ func (c *catalog) viewIndex(ctx context.Context, requested *exploration, refresh
 			warnings = append(warnings, p+": not regular")
 			continue
 		}
-		files = append(files, file{p, info.Size(), info.ModTime().UnixNano(), i})
+		files = append(files, file{Path: p, Size: info.Size(), Modified: info.ModTime().UnixNano(), Order: i})
 		allowed[p] = true
 	}
 	c.generation++

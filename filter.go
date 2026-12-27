@@ -66,6 +66,29 @@ func filter(files []file, q query) ([]file, []string) {
 		}
 	}
 	slices.SortFunc(out, func(a, b file) int {
+		if q.Sort == "commit" {
+			uncommittedA, uncommittedB := 0, 0
+			if a.CommitOrder == 0 {
+				uncommittedA = 1
+			}
+			if b.CommitOrder == 0 {
+				uncommittedB = 1
+			}
+			if d := cmp.Compare(uncommittedA, uncommittedB); d != 0 {
+				return d
+			}
+			d := cmp.Compare(a.CommitOrder, b.CommitOrder)
+			if q.Reverse {
+				d = -d
+			}
+			if d != 0 {
+				return d
+			}
+			if q.Reverse {
+				return strings.Compare(b.Path, a.Path)
+			}
+			return strings.Compare(a.Path, b.Path)
+		}
 		if q.Reverse {
 			a, b = b, a
 		}
