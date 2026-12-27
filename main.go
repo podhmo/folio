@@ -28,6 +28,7 @@ func main() {
 	cacheMiB := flag.Int64("thumbnail-cache-mib", 256, "disk budget for image previews in MiB (0 disables disk cache)")
 	port := flag.Int("port", 0, "loopback port")
 	headless := flag.Bool("no-browser", false, "print URL only")
+	serveFiles := flag.Bool("serve-files", false, "serve indexed files for direct browser rendering on a separate loopback port")
 	defaults := flag.Bool("default-excludes", true, "skip .git and node_modules directories")
 	var exclude []string
 	flag.Func("exclude-dir", "prune directory name or ./relative/path (repeatable)", func(s string) error {
@@ -101,7 +102,22 @@ func main() {
 			ln.Close()
 		}()
 	}
-	a := app{c, ln.Addr().String(), map[string][]string{"open": {opener, "{path}"}, "edit": edit}}
+	a := app{catalog: c, host: ln.Addr().String(), commands: map[string][]string{"open": {opener, "{path}"}, "edit": edit}}
+	if *serveFiles {
+		fileLn, err := net.Listen("tcp", "127.0.0.1:0")
+		if err != nil {
+			log.Fatal(err)
+		}
+		a.fileHost = fileLn.Addr().String()
+		a.fileBase = "http://" + a.fileHost
+		fileServer := http.Server{Handler: a.fileHandler(), ReadHeaderTimeout: 5 * time.Second}
+		go func() {
+			if err := fileServer.Serve(fileLn); err != nil && !errors.Is(err, http.ErrServerClosed) && !errors.Is(err, net.ErrClosed) {
+				log.Print(err)
+			}
+		}()
+		defer fileServer.Close()
+	}
 	url := "http://" + a.host + "/"
 	fmt.Fprintln(os.Stderr, url)
 	if !*headless {

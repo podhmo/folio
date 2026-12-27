@@ -13,8 +13,9 @@ import (
 
 type app struct {
 	*catalog
-	host     string
-	commands map[string][]string
+	host               string
+	commands           map[string][]string
+	fileHost, fileBase string
 }
 type action struct {
 	Path, Command string
@@ -48,6 +49,68 @@ func (a *app) command(req action) (*exec.Cmd, error) {
 	return exec.Command(template[0], args...), nil
 }
 
+func (c *catalog) cachedGeneration(generation uint64) *snapshot {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	for _, idx := range c.recent {
+		if idx.generation == generation {
+			return idx
+		}
+	}
+	return nil
+}
+
+// fileHandler serves only files already permitted by a cached exploration.
+// It is intended for a separate loopback listener so rendered HTML is isolated
+// from the privileged endpoints of the main application origin.
+func (a *app) fileHandler() http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Host != a.fileHost {
+			http.Error(w, "forbidden", 403)
+			return
+		}
+		if r.Method != "GET" && r.Method != "HEAD" {
+			w.Header().Set("Allow", "GET, HEAD")
+			http.Error(w, "method not allowed", 405)
+			return
+		}
+		rest, ok := strings.CutPrefix(r.URL.Path, "/files/")
+		if !ok {
+			http.NotFound(w, r)
+			return
+		}
+		version, path, ok := strings.Cut(rest, "/")
+		generation, err := strconv.ParseUint(version, 10, 64)
+		if !ok || err != nil || !fs.ValidPath(path) {
+			http.NotFound(w, r)
+			return
+		}
+		idx := a.cachedGeneration(generation)
+		if idx == nil || !idx.allowed[path] {
+			http.NotFound(w, r)
+			return
+		}
+		info, err := a.root.Lstat(path)
+		if err != nil || !info.Mode().IsRegular() {
+			http.NotFound(w, r)
+			return
+		}
+		f, err := a.root.Open(path)
+		if err != nil {
+			http.NotFound(w, r)
+			return
+		}
+		defer f.Close()
+		st, err := f.Stat()
+		if err != nil || !st.Mode().IsRegular() {
+			http.NotFound(w, r)
+			return
+		}
+		w.Header().Set("Cache-Control", "no-store")
+		http.ServeContent(w, r, info.Name(), info.ModTime(), f)
+	})
+}
+
 func (a *app) handler() http.Handler {
 	mux := http.NewServeMux()
 	web, _ := fs.Sub(assets, "web")
@@ -66,6 +129,7 @@ func (a *app) handler() http.Handler {
 			http.Error(w, err.Error(), 400)
 			return
 		}
+		result.ServeBase = a.fileBase
 		w.Header().Set("Content-Type", "application/json")
 		json.NewEncoder(w).Encode(result)
 	})
