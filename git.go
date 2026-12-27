@@ -93,3 +93,53 @@ func (s *snapshot) gitChanges(ctx context.Context, root string) (map[string]chan
 	s.changes = changes
 	return changes, nil
 }
+
+// The first path in git log order is the newest commit touching that file.
+// Store a 1-based history position rather than a timestamp so equal commit times keep log order.
+func (s *snapshot) commitOrder(ctx context.Context, root string) (map[string]int64, error) {
+	s.gitMu.Lock()
+	defer s.gitMu.Unlock()
+	if s.commits != nil {
+		return s.commits, nil
+	}
+	args := []string{
+		"--no-optional-locks", "-c", "core.fsmonitor=false",
+		"log", "--format=%x00T%x00", "--name-only", "-z",
+		"--no-renames", "--diff-filter=AM", "--relative", "--", ".",
+	}
+	cmd := exec.CommandContext(ctx, "git", args...)
+	cmd.Dir = root
+	data, err := cmd.Output()
+	if err != nil {
+		if ctx.Err() != nil {
+			return nil, ctx.Err()
+		}
+		if cmd.ProcessState == nil {
+			return nil, fmt.Errorf("Git を起動できません。別の並び順を選ぶか Git をインストールしてください")
+		}
+		return nil, fmt.Errorf("Git の履歴を取得できません。作業ツリー内で起動するか別の並び順を選んでください: %w", err)
+	}
+	commits := make(map[string]int64)
+	var order int64
+	for token := range strings.SplitSeq(string(data), "\x00") {
+		if token == "" {
+			continue
+		}
+		if token == "T" {
+			order++
+			continue
+		}
+		if order == 0 {
+			continue
+		}
+		p := strings.TrimPrefix(token, "\n")
+		if p == "" || !s.allowed[p] {
+			continue
+		}
+		if _, seen := commits[p]; !seen {
+			commits[p] = order
+		}
+	}
+	s.commits = commits
+	return commits, nil
+}

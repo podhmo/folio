@@ -1,6 +1,7 @@
 package main
 
 import (
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -87,6 +88,50 @@ func TestGitChanges(t *testing.T) {
 	r = runView(t, c, query{Git: "untracked", Refresh: true, Filter: "^clean$"})
 	if len(r.Docs) != 1 || r.Docs[0].Change != "ステージ済み削除＋未追跡" {
 		t.Fatal(r)
+	}
+}
+
+func TestGitCommitOrder(t *testing.T) {
+	if _, err := exec.LookPath("git"); err != nil {
+		t.Skip("git unavailable")
+	}
+	root := t.TempDir()
+	git := func(env []string, args ...string) {
+		t.Helper()
+		cmd := exec.Command("git", append([]string{"-c", "user.name=podhmo podhmo", "-c", "user.email=ababjam61+github@gmail.com", "-c", "core.hooksPath=/dev/null"}, args...)...)
+		cmd.Dir = root
+		cmd.Env = append(os.Environ(), env...)
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("%v: %s %v", args, out, err)
+		}
+	}
+	commit := func(path, content string, at int64) {
+		t.Helper()
+		write(t, root, path, content)
+		git(nil, "add", path)
+		date := fmt.Sprintf("@%d +0000", at)
+		git([]string{"GIT_AUTHOR_DATE=" + date, "GIT_COMMITTER_DATE=" + date}, "commit", "-qm", path)
+	}
+	git(nil, "init", "-q")
+	commit("sub/old", "first\n", 1000000000)
+	commit("sub/new", "first\n", 1000000000)
+	commit("sub/old", "second\n", 1000000000)
+	write(t, root, "sub/untracked", "new\n")
+
+	c := openCatalog(t, filepath.Join(root, "sub"))
+	r := runView(t, c, query{Sort: "commit"})
+	var got []string
+	for _, d := range r.Docs {
+		got = append(got, d.Path)
+	}
+	if want := []string{"old", "new", "untracked"}; !slices.Equal(got, want) {
+		t.Fatalf("got %q want %q", got, want)
+	}
+
+	commit("sub/new", "second\n", 1000000000)
+	r = runView(t, c, query{Sort: "commit", Refresh: true})
+	if len(r.Docs) == 0 || r.Docs[0].Path != "new" {
+		t.Fatal(r.Docs)
 	}
 }
 

@@ -37,10 +37,26 @@ func TestFilter(t *testing.T) {
 		t.Fatal(got)
 	}
 	for _, key := range []string{"time", "size", "name", "input", "path"} {
-		got, _ := filter([]file{{"z/b", 2, 2, 1}, {"a/a", 1, 1, 0}}, query{Sort: key, Reverse: true})
+		got, _ := filter([]file{{Path: "z/b", Size: 2, Modified: 2, Order: 1}, {Path: "a/a", Size: 1, Modified: 1, Order: 0}}, query{Sort: key, Reverse: true})
 		if got[0].Path != "z/b" {
 			t.Error(key)
 		}
+	}
+	got, _ = filter([]file{
+		{Path: "old", CommitOrder: 200},
+		{Path: "new", CommitOrder: 100},
+		{Path: "untracked"},
+	}, query{Sort: "commit"})
+	if got[0].Path != "new" || got[1].Path != "old" || got[2].Path != "untracked" {
+		t.Error(got)
+	}
+	got, _ = filter([]file{
+		{Path: "old", CommitOrder: 200},
+		{Path: "new", CommitOrder: 100},
+		{Path: "untracked"},
+	}, query{Sort: "commit", Reverse: true})
+	if got[0].Path != "old" || got[1].Path != "new" || got[2].Path != "untracked" {
+		t.Error(got)
 	}
 }
 

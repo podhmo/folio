@@ -170,6 +170,16 @@ func (c *catalog) view(ctx context.Context, q query) (result, error) {
 		r.Warnings = slices.Clone(idx.warnings)
 	}
 	candidates := idx.files
+	if q.Sort == "commit" {
+		order, err := idx.commitOrder(ctx, c.root.Name())
+		if err != nil {
+			return r, err
+		}
+		candidates = slices.Clone(idx.files)
+		for i, f := range candidates {
+			candidates[i].CommitOrder = order[f.Path]
+		}
+	}
 	var changes map[string]change
 	if q.Git != "" {
 		mask, ok := gitModes[q.Git]
