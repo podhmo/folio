@@ -284,13 +284,16 @@ function update(
       render(r.Docs, continuation, samePattern, { ...gapActions, runs });
       if (sorted) {
         const label = $("sort").selectedOptions[0].textContent;
+        const direction =
+          query.Sort === "commit"
+            ? query.Reverse
+              ? "古い順"
+              : "新しい順"
+            : query.Reverse
+              ? "降順"
+              : "昇順";
         $("sortStatus").textContent =
-          label +
-          "の" +
-          (query.Reverse ? "降順" : "昇順") +
-          "、" +
-          docs.length +
-          " ファイル";
+          label + "の" + direction + "、" + docs.length + " ファイル";
       }
       $("reload").disabled = !docs.length;
       subscribe(query, r.Push, refresh && !targets);
