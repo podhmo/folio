@@ -154,7 +154,9 @@ let nextQuery,
   warnings = [],
   rowLimit = 30000,
   batch = 200,
-  fileMiB = 1;
+  fileMiB = 1,
+  fileBase = "",
+  fileGeneration = 0;
 let busy = false;
 const pending = new Set();
 function requestReload(paths) {
@@ -250,6 +252,8 @@ function update(
       const runs = await prepareRuns(r.Docs, reuse, controller.signal);
       if (id !== generation) return;
       initial = r.Initial;
+      fileBase = r.ServeBase || "";
+      fileGeneration = r.Generation || 0;
       displayedExploration = query.Exploration;
       $("settings").disabled = false;
       $("scopeOptions").hidden = !initial;
@@ -624,6 +628,7 @@ function select(i, row) {
   row?.classList.add("current");
   const noLine = !!docs[i].BinaryBytes || folded.has(docs[i].Path);
   for (const id of ["edit", "pos", "raw", "md"]) $(id).disabled = noLine;
+  $("browse").disabled = !fileBase || !fileGeneration;
   $("location").textContent = docs[i].Path + (noLine ? "" : ":" + line);
   $("location").title = $("location").textContent;
 }
@@ -764,6 +769,16 @@ for (const id of ["path", "pos", "raw", "md"]) {
 $("bulk").onchange = (e) => {
   copy(e.target.value, true);
   e.target.selectedIndex = 0;
+};
+$("browse").onclick = () => {
+  const d = docs[current];
+  if (!d || !fileBase || !fileGeneration) return;
+  const path = d.Path.split("/").map(encodeURIComponent).join("/");
+  window.open(
+    fileBase + "/files/" + fileGeneration + "/" + path,
+    "_blank",
+    "noopener",
+  );
 };
 for (const id of ["edit", "open"])
   $(id).onclick = async () => {
