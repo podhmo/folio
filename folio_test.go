@@ -1,7 +1,9 @@
 package main
 
 import (
+	"encoding/json"
 	"fmt"
+	"io"
 	"net/http/httptest"
 	"os"
 	"os/exec"
@@ -41,6 +43,83 @@ func TestFilter(t *testing.T) {
 		if got[0].Path != "z/b" {
 			t.Error(key)
 		}
+	}
+}
+
+func TestFileServing(t *testing.T) {
+	root := t.TempDir()
+	write(t, root, "docs/index.html", "<link rel=stylesheet href=style.css><h1>rendered</h1>")
+	write(t, root, "docs/style.css", "h1 { color: red }")
+	write(t, root, "node_modules/hidden.html", "secret")
+	if err := os.Symlink(filepath.Join(root, "docs/style.css"), filepath.Join(root, "docs/link.css")); err != nil {
+		t.Fatal(err)
+	}
+	c := openCatalog(t, root)
+	idx, err := c.index(nil, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	host := "127.0.0.1:3999"
+	a := app{catalog: c, host: "127.0.0.1:3001", fileHost: host, fileBase: "http://" + host}
+	handler := a.fileHandler()
+	get := func(path string) *httptest.ResponseRecorder {
+		t.Helper()
+		req := httptest.NewRequest("GET", "http://"+host+path, nil)
+		w := httptest.NewRecorder()
+		handler.ServeHTTP(w, req)
+		return w
+	}
+	base := fmt.Sprintf("/files/%d", idx.generation)
+	html := get(base + "/docs/index.html")
+	if html.Code != 200 || !strings.Contains(html.Header().Get("Content-Type"), "text/html") {
+		t.Fatalf("%d %v", html.Code, html.Header())
+	}
+	if body, err := io.ReadAll(html.Result().Body); err != nil || !strings.Contains(string(body), "rendered") {
+		t.Fatal(string(body), err)
+	}
+	css := get(base + "/docs/style.css")
+	if css.Code != 200 || !strings.Contains(css.Body.String(), "color: red") {
+		t.Fatal(css.Code, css.Body.String())
+	}
+	for _, path := range []string{
+		base + "/node_modules/hidden.html",
+		base + "/docs/link.css",
+		base + "/../docs/index.html",
+		base + "/missing.html",
+		"/files/99999/docs/index.html",
+		"/other/docs/index.html",
+	} {
+		if w := get(path); w.Code != 404 {
+			t.Errorf("%s: %d", path, w.Code)
+		}
+	}
+	req := httptest.NewRequest("POST", "http://"+host+base+"/docs/index.html", nil)
+	w := httptest.NewRecorder()
+	handler.ServeHTTP(w, req)
+	if w.Code != 405 {
+		t.Fatal(w.Code)
+	}
+	req = httptest.NewRequest("GET", "http://external"+base+"/docs/index.html", nil)
+	w = httptest.NewRecorder()
+	handler.ServeHTTP(w, req)
+	if w.Code != 403 {
+		t.Fatal(w.Code)
+	}
+
+	req = httptest.NewRequest("POST", "http://"+a.host+"/view", strings.NewReader("{}"))
+	req.Header.Set("Origin", "http://"+a.host)
+	req.Header.Set("X-Folio", "1")
+	w = httptest.NewRecorder()
+	a.handler().ServeHTTP(w, req)
+	if w.Code != 200 {
+		t.Fatal(w.Code, w.Body.String())
+	}
+	var view result
+	if err := json.NewDecoder(w.Body).Decode(&view); err != nil {
+		t.Fatal(err)
+	}
+	if view.ServeBase != a.fileBase {
+		t.Fatal(view.ServeBase)
 	}
 }
 
@@ -143,7 +222,7 @@ func TestBoundary(t *testing.T) {
 	if r := runView(t, c, query{}); len(r.Docs) != 1 {
 		t.Fatal(r)
 	}
-	a := app{c, "127.0.0.1:3001", map[string][]string{"edit": {"code", "--goto", "{path}:{line}:{column}"}}}
+	a := app{catalog: c, host: "127.0.0.1:3001", commands: map[string][]string{"edit": {"code", "--goto", "{path}:{line}:{column}"}}}
 	cmd, err := a.command(action{"日本 語", "edit", 42, nil})
 	if err != nil || !slices.Equal(cmd.Args, []string{"code", "--goto", target + ":42:1"}) {
 		t.Fatal(cmd, err)
@@ -265,7 +344,7 @@ func TestExplorationOptions(t *testing.T) {
 	if r := runView(t, c, q); r.Total != 4 {
 		t.Fatal(r)
 	}
-	a := app{c, "", map[string][]string{"edit": {"code", "{path}"}}}
+	a := app{catalog: c, commands: map[string][]string{"edit": {"code", "{path}"}}}
 	act := action{Path: "a/ignored.go", Line: 1, Command: "edit"}
 	if _, err := a.command(act); err == nil {
 		t.Fatal("ignored editor target")

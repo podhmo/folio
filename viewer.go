@@ -45,6 +45,7 @@ type query struct {
 }
 type result struct {
 	Push                 bool
+	ServeBase            string
 	Resume               *resume
 	Next                 int
 	Generation           uint64
