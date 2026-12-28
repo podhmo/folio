@@ -15,7 +15,9 @@ export function groups(view, docs, all = false) {
   const chunks = [];
   if (!all && (!range || !view.contains(range.commonAncestorContainer)))
     return chunks;
-  for (const code of view.querySelectorAll("section:not(.folded) code")) {
+  for (const code of view.querySelectorAll(
+    "section:not(.folded) .line > code",
+  )) {
     if (range && !range.intersectsNode(code)) continue;
     const row = code.parentNode;
     const d = docs[row.closest("section").dataset.index],

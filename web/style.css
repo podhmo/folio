@@ -323,6 +323,181 @@ mark.active {
   user-select: none;
   border-radius: 0;
 }
+.rendered-markdown {
+  padding: 10px 28px 28px 56px;
+  color: #283448;
+  font:
+    15px/1.7 system-ui,
+    -apple-system,
+    "Segoe UI",
+    "Noto Sans",
+    "Hiragino Kaku Gothic ProN",
+    "Hiragino Sans",
+    Meiryo,
+    sans-serif;
+  overflow-wrap: break-word;
+}
+.rendered-markdown > :first-child {
+  margin-top: 0;
+}
+.rendered-markdown h1,
+.rendered-markdown h2,
+.rendered-markdown h3,
+.rendered-markdown h4,
+.rendered-markdown h5,
+.rendered-markdown h6 {
+  position: static;
+  margin: 1.55em 0 0.65em;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: #243855;
+  font-family: inherit;
+  line-height: 1.3;
+  white-space: normal;
+  user-select: text;
+  scroll-margin-top: 48px;
+}
+.rendered-markdown h1,
+.rendered-markdown h2 {
+  padding-bottom: 0.25em;
+  border-bottom: 1px solid var(--edge);
+}
+.rendered-markdown h1 {
+  font-size: 1.85em;
+}
+.rendered-markdown h2 {
+  font-size: 1.45em;
+}
+.rendered-markdown h3 {
+  font-size: 1.2em;
+}
+.rendered-markdown p,
+.rendered-markdown ul,
+.rendered-markdown ol,
+.rendered-markdown pre,
+.rendered-markdown table,
+.rendered-markdown blockquote,
+.rendered-markdown dl {
+  margin: 0 0 1em;
+  padding-left: 0;
+  color: inherit;
+}
+.rendered-markdown ul,
+.rendered-markdown ol {
+  padding-left: 2em;
+}
+.rendered-markdown li + li {
+  margin-top: 0.2em;
+}
+.rendered-markdown li > p {
+  margin: 0.5em 0;
+}
+.rendered-markdown input[type="checkbox"] {
+  width: auto;
+  height: auto;
+  margin: 0 0.35em 0.1em -1.25em;
+  vertical-align: middle;
+}
+.rendered-markdown a {
+  color: var(--blue);
+  text-decoration: none;
+}
+.rendered-markdown a:hover {
+  text-decoration: underline;
+}
+.rendered-markdown blockquote {
+  padding: 0 1em;
+  border-left: 0.25em solid var(--edge);
+  color: #66768c;
+}
+.rendered-markdown blockquote > :last-child {
+  margin-bottom: 0;
+}
+.rendered-markdown hr {
+  height: 0.25em;
+  margin: 24px 0;
+  padding: 0;
+  border: 0;
+  background: var(--edge);
+}
+.rendered-markdown code,
+.rendered-markdown pre,
+.rendered-markdown kbd,
+.rendered-markdown samp {
+  font-family: var(--mono);
+  font-size: 0.92em;
+}
+.rendered-markdown code {
+  display: inline;
+  flex: none;
+  min-height: 0;
+  padding: 0.2em 0.4em;
+  border-radius: 6px;
+  background: #eff1f3;
+  white-space: break-spaces;
+}
+.rendered-markdown pre {
+  padding: 16px;
+  overflow: auto;
+  border: 1px solid var(--edge);
+  border-radius: 6px;
+  background: #f6f8fa;
+  line-height: 1.45;
+  white-space: pre;
+  overflow-wrap: normal;
+}
+.rendered-markdown pre code {
+  display: block;
+  padding: 0;
+  border-radius: 0;
+  background: transparent;
+  font-size: 100%;
+  white-space: pre;
+}
+.rendered-markdown table {
+  display: block;
+  width: max-content;
+  max-width: 100%;
+  overflow: auto;
+  border-spacing: 0;
+  border-collapse: collapse;
+}
+.rendered-markdown th,
+.rendered-markdown td {
+  padding: 6px 13px;
+  border: 1px solid var(--edge);
+}
+.rendered-markdown th {
+  background: #f6f8fa;
+  font-weight: 650;
+}
+.rendered-markdown tr:nth-child(2n) {
+  background: #fafbfc;
+}
+.rendered-markdown img,
+.rendered-markdown video,
+.rendered-markdown svg {
+  max-width: 100%;
+  height: auto;
+}
+.rendered-markdown dl dt {
+  margin-top: 1em;
+  font-weight: 650;
+}
+.rendered-markdown dl dd {
+  margin-left: 2em;
+}
+.rendered-markdown .footnotes {
+  margin-top: 2em;
+  padding-top: 1em;
+  border-top: 1px solid var(--edge);
+  color: #66768c;
+  font-size: 0.92em;
+}
+.rendered-markdown .footnotes hr {
+  display: none;
+}
 #findBar:not([hidden]) {
   display: flex;
   align-items: center;

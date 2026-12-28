@@ -98,6 +98,24 @@ export function sectionFor(d, i, rel, deferLayout, gapsUI) {
   if (!d.BinaryBytes || d.Preview)
     heading.prepend(node("button", null, "fold"));
   section.append(heading);
+  if (d.HTML) {
+    section.classList.add("markdown");
+    heading.prepend(
+      node(
+        "span",
+        (d.Change ? d.Change + "　" : "") + d.Count + " 行　HTML",
+      ),
+    );
+    const content = node("div", null, "rendered-markdown");
+    content.innerHTML = d.HTML;
+    section.append(content);
+    if (deferLayout) {
+      section.style.containIntrinsicHeight =
+        "auto " + (45 + Math.max(8, d.Count) * 22.4) + "px";
+      section.classList.add("deferred");
+    }
+    return section;
+  }
   if (d.BinaryBytes) {
     section.className = "binary";
     const size = node(
