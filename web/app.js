@@ -82,7 +82,7 @@ $("settings").onclick = () => {
   loadOptions(exploration || initial || {});
   $("explore").showModal();
 };
-$("resetExplore").onclick = () => loadOptions(initial || {}, 200, 1, 30000);
+$("resetExplore").onclick = () => loadOptions(initial || {}, 600, 1, 30000);
 $("cancelExplore").onclick = () => $("explore").close();
 $("exclude").oninput = () => $("exclude").setCustomValidity("");
 $("exploreForm").onsubmit = (event) => {
@@ -153,7 +153,7 @@ let nextQuery,
   checked = 0,
   warnings = [],
   rowLimit = 30000,
-  batch = 200,
+  batch = 600,
   fileMiB = 1,
   fileBase = "",
   fileGeneration = 0;

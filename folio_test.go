@@ -292,7 +292,13 @@ func TestRefreshAndLimits(t *testing.T) {
 		t.Fatal("unexpected rescan")
 	}
 	r := runView(t, c, query{Refresh: true})
-	if r.Total != 201 || r.Checked != 200 || r.Limit == "" {
+	if r.Total != fileCount+1 || r.Checked != fileCount || r.Limit == "" {
+		t.Fatal(r)
+	}
+	if _, err := c.view(t.Context(), query{Batch: maxFileCount + 1}); err == nil || !strings.Contains(err.Error(), fmt.Sprintf("1〜%d", maxFileCount)) {
+		t.Fatal(err)
+	}
+	if r := runView(t, c, query{Batch: maxFileCount}); r.Checked != fileCount+1 || r.Limit != "" {
 		t.Fatal(r)
 	}
 }

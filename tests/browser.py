@@ -156,6 +156,8 @@ def check(page, record, sample):
     expect(page.locator("section")).to_have_count(0)
     page.click("#settings")
     page.click("#resetExplore")
+    expect(page.locator("#batch")).to_have_value("600")
+    expect(page.locator("#batch")).to_have_attribute("max", "2000")
     expect(page.locator("#exclude")).to_have_value(defaults)
     expect(page.locator("#respectIgnore")).to_be_checked()
     page.click("#applyExplore")
