@@ -590,6 +590,7 @@ def check_markdown_html(page, sample):
     )
     with (sample / "docs/読み方 メモ.md").open("a") as f:
         f.write("\n\n## 表と画像\n\n![sample](sample.png)\n\n[リンク](linked.md#対象)\n\n"
+                "**太字**を含む段落\n\n"
                 "| 名前 | 値 |\n| --- | --- |\n| a | 1 |\n")
     page.reload()
     expect(page.locator("#settings")).to_be_enabled()
@@ -608,6 +609,9 @@ def check_markdown_html(page, sample):
     expect(source.locator("h1")).to_contain_text("文書の読み方")
     expect(source.locator("table")).to_contain_text("名前")
     expect(source.locator('img[src^="/assets/"]')).to_be_visible()
+    strong = source.locator("strong", has_text="太字")
+    expect(strong).to_have_css("display", "inline")
+    expect(strong).to_have_css("font-size", "15px")
     expect(source.locator(".line")).to_have_count(0)
     source.locator("h1").click()
     expect(page.locator("#location")).to_have_text("docs/読み方 メモ.md")

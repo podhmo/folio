@@ -33,7 +33,7 @@ header {
   border-bottom: 1px solid var(--edge);
 }
 .bar,
-strong,
+.top > strong,
 nav {
   display: flex;
   align-items: center;
@@ -47,7 +47,7 @@ nav {
   height: 50px;
   margin-bottom: 3px;
 }
-strong {
+.top > strong {
   color: var(--blue);
   font: bold 23px system-ui;
   letter-spacing: -1px;
