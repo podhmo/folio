@@ -573,6 +573,64 @@ dialog {
   border: 1px solid var(--edge);
   border-radius: 8px;
 }
+#keyHelp {
+  width: min(760px, 85vw);
+  padding: 22px 24px 16px;
+  color: inherit;
+}
+#keyHelp::backdrop {
+  background: #15264340;
+}
+#keyHelp h3 {
+  margin: 0 0 16px;
+}
+.help-columns {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 18px;
+}
+.help-columns h4 {
+  margin: 0 0 5px;
+  color: #304264;
+  font-size: 13px;
+}
+.help-columns table {
+  width: 100%;
+  border-collapse: collapse;
+}
+.help-columns th,
+.help-columns td {
+  padding: 4px 0;
+  text-align: left;
+  vertical-align: top;
+  font-weight: 400;
+}
+.help-columns th {
+  width: 1%;
+  white-space: nowrap;
+  padding-right: 8px;
+}
+#keyHelp kbd {
+  display: inline-block;
+  padding: 1px 5px;
+  border: 1px solid #c8d2df;
+  border-bottom-width: 2px;
+  border-radius: 4px;
+  background: #f8fafc;
+  font: 12px/1.4 var(--mono);
+}
+.help-notes {
+  margin: 15px 0 0;
+  padding-left: 20px;
+  color: #566479;
+  line-height: 1.6;
+}
+.help-notes li + li {
+  margin-top: 3px;
+}
+#keyHelp .bar {
+  margin-top: 12px;
+}
 pre {
   white-space: pre-wrap;
   overflow-wrap: anywhere;

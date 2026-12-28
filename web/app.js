@@ -66,22 +66,8 @@ glob でも正規表現でもありません。
 例: mdn は markdown.md に一致します。`,
     "パス条件の書き方",
   );
-$("help").onclick = () =>
-  show(
-    `f  パス     g  grep     Esc  閲覧に戻る
-/  ページ内検索    Enter / Shift+Enter  次・前の一致
-b  目次を開閉    z  本文のみ表示／解除（Esc でも解除）
-j / k  上下スクロール    J / K  次・前のファイル
-n / N  次・前の一致      + / -  前後行を増減
-e  エディタ    o  開く    y  位置をコピー
-ファイル名の見出しで本文を折りたたみ・展開できます。
-行番号をクリックして対象行を指定できます。
-選択中は「位置」「原文」「Markdown」が選択範囲に対応します。
-パスは空白で AND、! で除外、^ で先頭、$ で末尾一致。
-grep の .* は正規表現、Aa は大文字小文字の区別です。
-grep が空のとき「HTML表示」で Markdown を HTML として連続表示できます。`,
-    "キーボード操作と検索方法",
-  );
+$("help").onclick = () => $("keyHelp").showModal();
+$("closeKeyHelp").onclick = () => $("keyHelp").close();
 
 let initial,
   exploration = null,

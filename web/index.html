@@ -197,6 +197,54 @@
       <button id="close">閉じる</button>
       <pre id="message"></pre>
     </dialog>
+    <dialog id="keyHelp" aria-labelledby="keyHelpTitle">
+      <h3 id="keyHelpTitle">キーボード操作と検索方法</h3>
+      <div class="help-columns">
+        <div class="help-group">
+          <h4>入力と検索</h4>
+          <table>
+            <tr><th><kbd>f</kbd></th><td>パス入力へ移動</td></tr>
+            <tr><th><kbd>g</kbd></th><td>grep 入力へ移動</td></tr>
+            <tr><th><kbd>/</kbd></th><td>ページ内検索</td></tr>
+            <tr><th><kbd>Enter</kbd></th><td>次の一致</td></tr>
+            <tr><th><kbd>Shift+Enter</kbd></th><td>前の一致</td></tr>
+            <tr><th><kbd>+</kbd> / <kbd>-</kbd></th><td>前後行を増減</td></tr>
+          </table>
+        </div>
+        <div class="help-group">
+          <h4>移動と表示</h4>
+          <table>
+            <tr><th><kbd>j</kbd> / <kbd>k</kbd></th><td>上下スクロール</td></tr>
+            <tr><th><kbd>J</kbd> / <kbd>K</kbd></th><td>次・前のファイル</td></tr>
+            <tr><th><kbd>n</kbd> / <kbd>N</kbd></th><td>次・前の一致</td></tr>
+            <tr><th><kbd>b</kbd></th><td>目次を開閉</td></tr>
+            <tr><th><kbd>z</kbd></th><td>本文のみ表示／解除</td></tr>
+            <tr><th><kbd>Esc</kbd></th><td>閲覧に戻る</td></tr>
+          </table>
+        </div>
+        <div class="help-group">
+          <h4>ファイル操作</h4>
+          <table>
+            <tr><th><kbd>y</kbd></th><td>位置をコピー</td></tr>
+            <tr><th><kbd>e</kbd></th><td>エディタで開く</td></tr>
+            <tr><th><kbd>o</kbd></th><td>OS で開く</td></tr>
+            <tr><th><kbd>?</kbd></th><td>このヘルプを表示</td></tr>
+          </table>
+        </div>
+      </div>
+      <ul class="help-notes">
+        <li>ファイル名の見出しで本文を折りたたみ・展開できます。</li>
+        <li>行番号をクリックすると操作対象の行を指定できます。</li>
+        <li>選択中は「位置」「原文」「Markdown」が選択範囲に対応します。</li>
+        <li>パス条件の例は、パスラベル横の <kbd>?</kbd> から確認できます。</li>
+        <li>grep の <kbd>.*</kbd> は正規表現、<kbd>Aa</kbd> は大文字小文字の区別です。</li>
+        <li>grep が空のとき「HTML表示」で Markdown を HTML として連続表示できます。</li>
+      </ul>
+      <div class="bar">
+        <span class="grow"></span>
+        <button type="button" id="closeKeyHelp">閉じる</button>
+      </div>
+    </dialog>
     <dialog id="explore" aria-labelledby="exploreTitle">
       <form id="exploreForm">
         <h3 id="exploreTitle">探索設定</h3>
