@@ -169,7 +169,7 @@ ln -s /path/to/folio/skills/folio-reload .agents/skills/folio-reload
 | n、N | grep の次、前の一致 |
 | +、- | 前後の行数を増減 |
 | y、e、o | 位置コピー、エディタ、OS で開く |
-| ? | キー操作の表示 |
+| ? | 分類別のキー操作ヘルプを表示 |
 
 ### grep とページ内検索を併用する
 
