@@ -98,6 +98,12 @@ def check(page, record, sample):
     expect(key_help.locator("h4")).to_have_text(["入力と検索", "移動と表示", "ファイル操作"])
     expect(key_help).to_contain_text("ページ内検索")
     expect(key_help).to_contain_text("パスラベル横の ? から確認できます")
+    columns = "getComputedStyle(document.querySelector('.help-columns')).gridTemplateColumns.split(' ').length"
+    assert page.evaluate(columns) == 3
+    page.set_viewport_size({"width": 390, "height": 760})
+    assert page.evaluate(columns) == 1
+    expect(key_help).to_be_visible()
+    page.set_viewport_size({"width": 1160, "height": 760})
     page.keyboard.press("Escape")
     expect(page.locator("#sortStatus")).to_be_empty()
     page.click("#forward")
