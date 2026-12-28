@@ -15,7 +15,8 @@ import (
 const (
 	displayLimit = 4 << 20
 	scanLimit    = 64 << 20
-	fileCount    = 200
+	fileCount    = 600
+	maxFileCount = 2000
 	lineLimit    = 30000
 )
 
@@ -154,8 +155,8 @@ func (c *catalog) view(ctx context.Context, q query) (result, error) {
 	if q.FileMiB == 0 {
 		q.FileMiB = 1
 	}
-	if q.Batch < 1 || q.Batch > 1000 || q.FileMiB < 1 || q.FileMiB > 4 {
-		return r, fmt.Errorf("表示件数は 1〜1000、単体上限は 1〜4 MiB")
+	if q.Batch < 1 || q.Batch > maxFileCount || q.FileMiB < 1 || q.FileMiB > 4 {
+		return r, fmt.Errorf("表示件数は 1〜%d、単体上限は 1〜4 MiB", maxFileCount)
 	}
 	if q.Rows == 0 {
 		q.Rows = lineLimit
