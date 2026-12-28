@@ -153,6 +153,24 @@ label[for] {
   width: 50px;
   font-weight: 600;
 }
+.field-label {
+  display: flex;
+  align-items: center;
+  gap: 3px;
+}
+.field-label label[for] {
+  width: auto;
+}
+.inline-help {
+  width: 20px;
+  height: 20px;
+  padding: 0;
+  border-radius: 50%;
+  color: var(--blue);
+  font-size: 12px;
+  font-weight: 700;
+  line-height: 1;
+}
 #hits {
   min-width: 65px;
   text-align: center;

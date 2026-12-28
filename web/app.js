@@ -46,6 +46,26 @@ function show(text, name = "注意") {
   document.querySelector("dialog").showModal();
 }
 $("close").onclick = () => document.querySelector("dialog").close();
+$("pathHelp").onclick = () =>
+  show(
+    `表示中のディレクトリからの相対パスを、大文字小文字を区別せずに絞り込みます。空白で区切った条件はすべて満たす必要があります。
+
+例
+.go$               .go で終わるファイル
+^docs/             docs/ で始まるファイル
+^README.md$        README.md だけ
+!_test.go$         _test.go で終わるファイルを除く
+.go$ !_test.go$    Go ファイルからテストを除く
+^docs/ .md$        docs 以下の Markdown
+
+glob でも正規表現でもありません。
+* ? . は特別扱いせず、その文字そのものとして探します。
+^ は先頭、$ は末尾、! は除外だけが特別な意味を持ちます。
+
+記号なしの条件は連続した部分文字列ではなく、順序を保った飛び飛びの文字にも一致します。
+例: mdn は markdown.md に一致します。`,
+    "パス条件の書き方",
+  );
 $("help").onclick = () =>
   show(
     `f  パス     g  grep     Esc  閲覧に戻る
