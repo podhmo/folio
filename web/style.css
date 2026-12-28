@@ -661,6 +661,9 @@ dialog {
   font: 12px/1.5 var(--mono);
   overflow-wrap: anywhere;
 }
+.help-table .pattern {
+  white-space: nowrap;
+}
 .help-list {
   margin: 12px 0 0;
   padding-left: 20px;
