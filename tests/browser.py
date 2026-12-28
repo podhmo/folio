@@ -88,7 +88,7 @@ def check(page, record, sample):
         return page.evaluate("navigator.clipboard.readText()")
 
     expect(page.locator("section")).to_have_count(5)
-    for button, name in [("#help", "キーボード操作と検索方法"), ("#reload", "ファイルを再読み込み")]:
+    for button, name in [("#help", "キーボード操作と検索方法"), ("#pathHelp", "パス条件の書き方"), ("#reload", "ファイルを再読み込み")]:
         page.click(button)
         expect(page.get_by_role("dialog", name=name)).to_be_visible()
         page.keyboard.press("Escape")
