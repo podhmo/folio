@@ -60,6 +60,42 @@ func (c *catalog) cachedGeneration(generation uint64) *snapshot {
 	return nil
 }
 
+const assetCSP = "default-src 'none'; script-src 'none'; connect-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'; img-src 'self' data:; media-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self' data:"
+
+func (a *app) indexedPath(rest string) (uint64, string, *snapshot, bool) {
+	version, path, ok := strings.Cut(rest, "/")
+	generation, err := strconv.ParseUint(version, 10, 64)
+	if !ok || err != nil || !fs.ValidPath(path) {
+		return 0, "", nil, false
+	}
+	idx := a.cachedGeneration(generation)
+	if idx == nil || !idx.allowed[path] {
+		return 0, "", nil, false
+	}
+	return generation, path, idx, true
+}
+
+func (a *app) serveIndexedFile(w http.ResponseWriter, r *http.Request, path string) {
+	info, err := a.root.Lstat(path)
+	if err != nil || !info.Mode().IsRegular() {
+		http.NotFound(w, r)
+		return
+	}
+	f, err := a.root.Open(path)
+	if err != nil {
+		http.NotFound(w, r)
+		return
+	}
+	defer f.Close()
+	st, err := f.Stat()
+	if err != nil || !st.Mode().IsRegular() {
+		http.NotFound(w, r)
+		return
+	}
+	w.Header().Set("Cache-Control", "no-store")
+	http.ServeContent(w, r, info.Name(), info.ModTime(), f)
+}
+
 // fileHandler serves only files already permitted by a cached exploration.
 // It is intended for a separate loopback listener so rendered HTML is isolated
 // from the privileged endpoints of the main application origin.
@@ -74,46 +110,34 @@ func (a *app) fileHandler() http.Handler {
 			http.Error(w, "method not allowed", 405)
 			return
 		}
-		rest, ok := strings.CutPrefix(r.URL.Path, "/files/")
-		if !ok {
-			http.NotFound(w, r)
+		if rest, ok := strings.CutPrefix(r.URL.Path, "/files/"); ok {
+			_, path, _, valid := a.indexedPath(rest)
+			if !valid {
+				http.NotFound(w, r)
+				return
+			}
+			a.serveIndexedFile(w, r, path)
 			return
 		}
-		version, path, ok := strings.Cut(rest, "/")
-		generation, err := strconv.ParseUint(version, 10, 64)
-		if !ok || err != nil || !fs.ValidPath(path) {
-			http.NotFound(w, r)
-			return
-		}
-		idx := a.cachedGeneration(generation)
-		if idx == nil || !idx.allowed[path] {
-			http.NotFound(w, r)
-			return
-		}
-		info, err := a.root.Lstat(path)
-		if err != nil || !info.Mode().IsRegular() {
-			http.NotFound(w, r)
-			return
-		}
-		f, err := a.root.Open(path)
-		if err != nil {
-			http.NotFound(w, r)
-			return
-		}
-		defer f.Close()
-		st, err := f.Stat()
-		if err != nil || !st.Mode().IsRegular() {
-			http.NotFound(w, r)
-			return
-		}
-		w.Header().Set("Cache-Control", "no-store")
-		http.ServeContent(w, r, info.Name(), info.ModTime(), f)
+		http.NotFound(w, r)
 	})
 }
 
 func (a *app) handler() http.Handler {
 	mux := http.NewServeMux()
 	web, _ := fs.Sub(assets, "web")
+	mux.HandleFunc("GET /assets/", func(w http.ResponseWriter, r *http.Request) {
+		rest, _ := strings.CutPrefix(r.URL.Path, "/assets/")
+		_, path, _, valid := a.indexedPath(rest)
+		if !valid {
+			http.NotFound(w, r)
+			return
+		}
+		w.Header().Set("Content-Security-Policy", assetCSP)
+		w.Header().Set("Cross-Origin-Resource-Policy", "same-origin")
+		w.Header().Set("X-Content-Type-Options", "nosniff")
+		a.serveIndexedFile(w, r, path)
+	})
 	mux.Handle("GET /", http.FileServerFS(web))
 	mux.HandleFunc("POST /events", a.events)
 	mux.HandleFunc("POST /range", a.expand)
@@ -156,7 +180,7 @@ func (a *app) handler() http.Handler {
 		w.WriteHeader(204)
 	})
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Content-Security-Policy", "default-src 'self'; frame-ancestors 'none'; object-src 'none'; base-uri 'none'")
+		w.Header().Set("Content-Security-Policy", "default-src 'self'; img-src 'self' data: https: http:; media-src 'self'; frame-src 'none'; form-action 'none'; frame-ancestors 'none'; object-src 'none'; base-uri 'none'")
 		w.Header().Set("X-Content-Type-Options", "nosniff")
 		w.Header().Set("Cache-Control", "no-store")
 		if r.Host == a.host && r.Method == "POST" && r.URL.Path == "/reload" && r.Header.Get("Origin") == "" {

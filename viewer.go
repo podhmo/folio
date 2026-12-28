@@ -43,6 +43,7 @@ type query struct {
 	Cwd, Filter, Sort, Grep, Git  string
 	Before, After                 int
 	Reverse, Regex, Case, Refresh bool
+	Markdown                      bool
 }
 type result struct {
 	Push                 bool
@@ -280,28 +281,48 @@ func (c *catalog) view(ctx context.Context, q query) (result, error) {
 		}
 
 		src := search.Parse(data)
-		page := search.Page{Ranges: []search.LineRange{{Start: 0, End: min(q.Rows, len(src.Lines))}}}
-		if re != nil {
-			var pos search.Position
-			if cur != nil {
-				if cur.Version != src.Version {
-					return r, fmt.Errorf("原文が更新されました。再読み込みしてください")
-				}
-				pos = cur.Position
-				if pos.Line <= 0 || pos.Line >= len(src.Lines) || pos.CarryEnd < 0 || pos.CarryEnd > len(src.Lines) {
-					return r, fmt.Errorf("続行位置が範囲外です")
+		var d search.Document
+		var page search.Page
+		if q.Markdown && re == nil && isMarkdownPath(f.Path) {
+			rendered, renderErr := renderMarkdown(data, f.Path, idx.generation, idx)
+			if renderErr != nil {
+				r.Warnings = append(r.Warnings, f.Path+": Markdown HTML 変換: "+renderErr.Error())
+			} else if len(rendered) > displayLimit {
+				r.Warnings = append(r.Warnings, f.Path+": Markdown HTML が表示上限を超えるため原文行を表示します")
+			} else if len(rendered) > 0 {
+				d = search.Document{
+					Path: f.Path, Version: src.Version, Count: len(src.Lines),
+					HTML: string(rendered), Change: changes[f.Path].label(),
 				}
 			}
-			hits := c.cache.MatchesFrom(src, re, pos.Line)
-			if len(hits) == 0 && cur == nil {
-				r.Checked++
-				continue
-			}
-			page = search.Project(len(src.Lines), hits, pos, q.Before, q.After, q.Rows, search.MaxHits)
 		}
-		d := src.Excerpt(f.Path, page.Ranges, page.Matches)
-		d.Change = changes[f.Path].label()
+		if d.Path == "" {
+			page = search.Page{Ranges: []search.LineRange{{Start: 0, End: min(q.Rows, len(src.Lines))}}}
+			if re != nil {
+				var pos search.Position
+				if cur != nil {
+					if cur.Version != src.Version {
+						return r, fmt.Errorf("原文が更新されました。再読み込みしてください")
+					}
+					pos = cur.Position
+					if pos.Line <= 0 || pos.Line >= len(src.Lines) || pos.CarryEnd < 0 || pos.CarryEnd > len(src.Lines) {
+						return r, fmt.Errorf("続行位置が範囲外です")
+					}
+				}
+				hits := c.cache.MatchesFrom(src, re, pos.Line)
+				if len(hits) == 0 && cur == nil {
+					r.Checked++
+					continue
+				}
+				page = search.Project(len(src.Lines), hits, pos, q.Before, q.After, q.Rows, search.MaxHits)
+			}
+			d = src.Excerpt(f.Path, page.Ranges, page.Matches)
+			d.Change = changes[f.Path].label()
+		}
 		n, b := d.Size()
+		if d.HTML != "" {
+			n, b = 1, len(d.HTML)
+		}
 		switch {
 		case size+b > displayLimit && len(r.Docs) > 0:
 			r.Limit = "表示 4 MiB"
