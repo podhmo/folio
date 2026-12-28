@@ -88,11 +88,43 @@ def check(page, record, sample):
         return page.evaluate("navigator.clipboard.readText()")
 
     expect(page.locator("section")).to_have_count(5)
-    for button, name in [("#help", "キーボード操作と検索方法"), ("#reload", "ファイルを再読み込み")]:
+    for button, name in [("#help", "キーボード操作と検索方法"), ("#pathHelp", "パス条件の書き方"), ("#reload", "ファイルを再読み込み")]:
         page.click(button)
         expect(page.get_by_role("dialog", name=name)).to_be_visible()
         page.keyboard.press("Escape")
         expect(page.locator(button)).to_be_focused()
+    page.click("#help")
+    key_help = page.locator("#keyHelp")
+    expect(key_help.locator("h4")).to_have_text(["入力と検索", "移動と表示", "ファイル操作"])
+    expect(key_help).to_contain_text("ページ内検索")
+    expect(key_help).to_contain_text("パスラベル横の ? から確認できます")
+    columns = "getComputedStyle(document.querySelector('.help-columns')).gridTemplateColumns.split(' ').length"
+    assert page.evaluate(columns) == 3
+    page.set_viewport_size({"width": 390, "height": 760})
+    assert page.evaluate(columns) == 1
+    expect(key_help).to_be_visible()
+    page.set_viewport_size({"width": 1160, "height": 760})
+    page.keyboard.press("Escape")
+    page.click("#pathHelp")
+    path_help = page.locator("#pathHelpDialog")
+    expect(path_help.locator("h4")).to_have_text(["実用例", "パターンの意味"])
+    expect(path_help).to_contain_text("skillhub-latest/aaa/references/scoping.md")
+    expect(path_help).to_contain_text("glob でも正規表現でもありません")
+    path_columns = "getComputedStyle(document.querySelector('.path-help-grid')).gridTemplateColumns.split(' ').length"
+    assert page.evaluate(path_columns) == 2
+    page.set_viewport_size({"width": 390, "height": 760})
+    assert page.evaluate(path_columns) == 1
+    expect(path_help).to_be_visible()
+    page.set_viewport_size({"width": 1160, "height": 760})
+    page.keyboard.press("Escape")
+    page.set_viewport_size({"width": 390, "height": 760})
+    page.click("#pathHelp")
+    expect(path_help).to_be_visible()
+    assert page.evaluate("document.querySelector('#pathHelpDialog').scrollTop") == 0
+    assert page.evaluate("document.activeElement.id") == "pathHelpDialog"
+    page.keyboard.press("Escape")
+    expect(page.locator("#pathHelp")).to_be_focused()
+    page.set_viewport_size({"width": 1160, "height": 760})
     expect(page.locator("#sortStatus")).to_be_empty()
     page.click("#forward")
     page.click("#forward")
