@@ -134,7 +134,9 @@ export function pageSearch(view) {
         input.value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"),
         "giu",
       );
-      for (const code of view.querySelectorAll("section:not(.folded) code")) {
+      for (const code of view.querySelectorAll(
+        "section:not(.folded) .line > code",
+      )) {
         const text = code.textContent;
         const offsets = [];
         let match;

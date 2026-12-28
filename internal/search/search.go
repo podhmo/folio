@@ -37,6 +37,7 @@ type Document struct {
 	Preview       bool   `json:",omitempty"`
 	BinaryBytes   int64  `json:",omitempty"`
 	Change        string `json:",omitempty"`
+	HTML          string `json:",omitempty"`
 	Path, Version string
 	Count, Hits   int
 	Chunks        []Chunk

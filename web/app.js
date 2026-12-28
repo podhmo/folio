@@ -58,7 +58,8 @@ e  エディタ    o  開く    y  位置をコピー
 行番号をクリックして対象行を指定できます。
 選択中は「位置」「原文」「Markdown」が選択範囲に対応します。
 パスは空白で AND、! で除外、^ で先頭、$ で末尾一致。
-grep の .* は正規表現、Aa は大文字小文字の区別です。`,
+grep の .* は正規表現、Aa は大文字小文字の区別です。
+grep が空のとき「HTML表示」で Markdown を HTML として連続表示できます。`,
     "キーボード操作と検索方法",
   );
 
@@ -198,6 +199,7 @@ function update(
       Grep: $("grep").value,
       Regex: pressed("regex"),
       Case: pressed("exact"),
+      Markdown: pressed("html") && !$("grep").value,
       Before: +$("before").value,
       After: +$("after").value,
       Refresh: refresh,
@@ -211,6 +213,7 @@ function update(
         query.Batch,
         query.Rows,
         query.FileMiB,
+        query.Markdown,
       ]);
       const depth = continuation || scope !== pageScope ? 1 : pageDepth;
       const samePattern =
@@ -218,7 +221,7 @@ function update(
         ["Grep", "Regex", "Case"].every((k) => previousQuery[k] === query[k]);
       const sameCandidates =
         samePattern &&
-        ["Git", "Filter", "Sort", "Reverse", "Exploration"].every(
+        ["Git", "Filter", "Sort", "Reverse", "Exploration", "Markdown"].every(
           (k) => previousQuery[k] === query[k],
         );
       const reuse = new Map();
@@ -337,8 +340,16 @@ function update(
     }
   }, delay);
 }
+function syncMarkdownToggle() {
+  const disabled = !!$("grep").value;
+  $("html").disabled = disabled;
+  $("html").title = disabled
+    ? "grep 中は Markdown の原文行を表示"
+    : "Markdown を HTML として連続表示";
+}
 for (const id of ["filter", "grep", "before", "after", "both", "sort"]) {
   $(id).oninput = () => {
+    if (id === "grep") syncMarkdownToggle();
     if (id === "both") $("before").value = $("after").value = $("both").value;
     if (id === "before" || id === "after")
       $("both").value =
@@ -346,7 +357,7 @@ for (const id of ["filter", "grep", "before", "after", "both", "sort"]) {
     update(160);
   };
 }
-for (const id of ["regex", "exact", "reverse", "wrap"]) {
+for (const id of ["regex", "exact", "reverse", "wrap", "html"]) {
   $(id).onclick = () => {
     $(id).ariaPressed = String(!pressed(id));
     if (id === "wrap") {
@@ -378,6 +389,7 @@ $("toggle").onclick = () => {
   });
   if (!side.hidden) revealCurrentEntry();
 };
+syncMarkdownToggle();
 $("git").onchange = () => update(0, true);
 $("refresh").onclick = () => update(0, true);
 
@@ -629,8 +641,10 @@ function select(i, row) {
   selected = row;
   line = +(row?.dataset.line || 1);
   row?.classList.add("current");
-  const noLine = !!docs[i].BinaryBytes || folded.has(docs[i].Path);
-  for (const id of ["edit", "pos", "raw", "md"]) $(id).disabled = noLine;
+  const rendered = !!docs[i].HTML;
+  const noLine = !!docs[i].BinaryBytes || folded.has(docs[i].Path) || rendered;
+  for (const id of ["pos", "raw", "md"]) $(id).disabled = noLine;
+  $("edit").disabled = !!docs[i].BinaryBytes || folded.has(docs[i].Path);
   $("browse").disabled = !fileBase || !fileGeneration;
   $("location").textContent = docs[i].Path + (noLine ? "" : ":" + line);
   $("location").title = $("location").textContent;
@@ -681,7 +695,46 @@ function jump(i, target = 0) {
   else view.scrollTop = section.offsetTop;
   recordViewport();
 }
+function assetPath(href) {
+  try {
+    const url = new URL(href, location.href);
+    const parts = url.pathname.split("/");
+    if (url.origin !== location.origin || parts[1] !== "assets") return "";
+    return parts
+      .slice(3)
+      .map((part) => decodeURIComponent(part))
+      .join("/");
+  } catch {
+    return "";
+  }
+}
 view.onclick = (e) => {
+  const mdLink = e.target.closest(".rendered-markdown a.folio-md-link");
+  if (mdLink) {
+    const target = assetPath(mdLink.getAttribute("href"));
+    const i = docs.findIndex((d) => d.Path === target);
+    if (i >= 0) {
+      e.preventDefault();
+      jump(i);
+      let hash = "";
+      try {
+        hash = decodeURIComponent(
+          new URL(mdLink.getAttribute("href"), location.href).hash.slice(1),
+        );
+      } catch {}
+      const target = hash && document.getElementById(hash);
+      if (target && sections[i].contains(target)) {
+        target.scrollIntoView();
+        recordViewport();
+      }
+      return;
+    }
+  }
+  const renderedSection = e.target.closest(".rendered-markdown");
+  if (renderedSection) {
+    select(+renderedSection.closest("section").dataset.index, null);
+    return;
+  }
   const heading = e.target.closest("h2");
   if (
     heading?.querySelector(".fold") &&
@@ -735,7 +788,37 @@ document.addEventListener("copy", (e) => {
 async function copy(mode, all = false) {
   if (!docs.length) return;
   const d = docs[current];
-  const parts = groups(view, docs, all);
+  if (!all && d.HTML && ["pos", "raw", "md"].includes(mode)) {
+    toast("HTML表示中は行単位でコピーできません");
+    return;
+  }
+  let parts = groups(view, docs, all);
+  if (all && ["pos", "raw", "md"].includes(mode) && docs.some((d) => d.HTML)) {
+    const lineParts = parts;
+    parts = [];
+    try {
+      for (const doc of docs) {
+        if (doc.HTML) {
+          if (folded.has(doc.Path)) continue;
+          const lines = [];
+          for (let start = 0; start < doc.Count; start += 2000) {
+            const chunk = await read(
+              doc,
+              start,
+              Math.min(doc.Count, start + 2000),
+            );
+            lines.push(...chunk.Lines);
+          }
+          parts.push({ path: doc.Path, start: 1, end: lines.length, lines });
+        } else {
+          parts.push(...lineParts.filter((part) => part.path === doc.Path));
+        }
+      }
+    } catch (err) {
+      show(err.message);
+      return;
+    }
+  }
   if (
     !parts.length &&
     mode !== "path" &&

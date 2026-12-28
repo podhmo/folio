@@ -583,6 +583,64 @@ def check_folds(page):
     expect(page.locator("#hits")).to_have_text("3 件")
 
 
+def check_markdown_html(page, sample):
+    shutil.copyfile("docs/sample.png", sample / "docs/sample.png")
+    (sample / "docs/linked.md").write_text(
+        "# リンク先\n\n" + "前の本文\n\n" * 30 + "## 対象\n\n本文\n"
+    )
+    with (sample / "docs/読み方 メモ.md").open("a") as f:
+        f.write("\n\n## 表と画像\n\n![sample](sample.png)\n\n[リンク](linked.md#対象)\n\n"
+                "**太字**を含む段落\n\n"
+                "| 名前 | 値 |\n| --- | --- |\n| a | 1 |\n")
+    page.reload()
+    expect(page.locator("#settings")).to_be_enabled()
+
+    def update(action):
+        with page.expect_response("**/view"):
+            action()
+        expect(page.locator("#count")).to_contain_text("候補")
+
+    update(lambda: page.click("#refresh"))
+    update(lambda: page.fill("#filter", ".md$"))
+    update(lambda: page.click("#html"))
+    expect(page.locator("#html")).to_have_attribute("aria-pressed", "true")
+    expect(page.locator(".rendered-markdown")).to_have_count(2)
+    source = page.locator('section:has(h2[title="docs/読み方 メモ.md"])')
+    expect(source.locator("h1")).to_contain_text("文書の読み方")
+    expect(source.locator("table")).to_contain_text("名前")
+    expect(source.locator('img[src^="/assets/"]')).to_be_visible()
+    strong = source.locator("strong", has_text="太字")
+    expect(strong).to_have_css("display", "inline")
+    expect(strong).to_have_css("font-size", "15px")
+    expect(source.locator(".line")).to_have_count(0)
+    source.locator("h1").click()
+    expect(page.locator("#location")).to_have_text("docs/読み方 メモ.md")
+    source.locator('a:has-text("リンク")').click()
+    expect(page.locator("#list button.active")).to_contain_text("linked.md")
+    expect(page.locator("#location")).to_have_text("docs/linked.md")
+    expect(
+        page.locator('section:has(h2[title="docs/linked.md"]) .rendered-markdown h2')
+    ).to_be_in_viewport()
+    expect(page.locator("#edit")).to_be_enabled()
+    page.select_option("#bulk", "raw")
+    page.wait_for_function(
+        "async () => { const t = await navigator.clipboard.readText(); "
+        + "return t.includes('# 文書の読み方') && t.includes('# リンク先') }"
+    )
+    for name in ["pos", "md", "raw"]:
+        expect(page.locator("#" + name)).to_be_disabled()
+    update(lambda: page.fill("#grep", "文書"))
+    expect(page.locator("#html")).to_be_disabled()
+    expect(page.locator(".rendered-markdown")).to_have_count(0)
+    expect(page.locator(".line").first).to_be_visible()
+    update(lambda: page.fill("#grep", ""))
+    expect(page.locator("#html")).to_be_enabled()
+    expect(page.locator(".rendered-markdown")).to_have_count(2)
+    update(lambda: page.click("#html"))
+    expect(page.locator(".rendered-markdown")).to_have_count(0)
+    expect(page.locator(".line").first).to_be_visible()
+
+
 def check_binary(page, sample):
     media = sample / "media"
     media.mkdir()
@@ -720,6 +778,7 @@ with tempfile.TemporaryDirectory() as tmp, sync_playwright() as pw:
         check_interrupted_render(page, sample)
         check_viewport(page, sample)
         check_folds(page)
+        check_markdown_html(page, sample)
         check_binary(page, sample)
         check_previews(page, sample)
         if shutil.which("git"):

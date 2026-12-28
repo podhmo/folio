@@ -139,6 +139,80 @@ func TestFileServing(t *testing.T) {
 	}
 }
 
+func TestMarkdownHTMLView(t *testing.T) {
+	root := t.TempDir()
+	write(t, root, "docs/guide.md", "# Guide\n\n![img](img/a%20image.png)\n\n| a | b |\n| - | - |\n| 1 | 2 |\n")
+	write(t, root, "docs/img/a image.png", "png")
+	write(t, root, "plain.txt", "plain\n")
+	c := openCatalog(t, root)
+	r := runView(t, c, query{Markdown: true})
+	var guide, plain int
+	for i, d := range r.Docs {
+		switch d.Path {
+		case "docs/guide.md":
+			guide = i
+		case "plain.txt":
+			plain = i
+		}
+	}
+	md := r.Docs[guide]
+	if md.HTML == "" || len(md.Chunks) != 0 || !strings.Contains(md.HTML, "<table>") || !strings.Contains(md.HTML, "/assets/") {
+		t.Fatalf("%+v", md)
+	}
+	if r.Docs[plain].HTML != "" || len(r.Docs[plain].Chunks) == 0 {
+		t.Fatalf("plain text was rendered as Markdown: %+v", r.Docs[plain])
+	}
+	r = runView(t, c, query{Markdown: true, Grep: "Guide"})
+	if r.Docs[0].HTML != "" || len(r.Docs[0].Chunks) == 0 {
+		t.Fatalf("grep result was rendered as HTML: %+v", r.Docs[0])
+	}
+}
+
+func TestMarkdownHTMLFallsBackWhenRenderedOutputExceedsLimit(t *testing.T) {
+	root := t.TempDir()
+	write(t, root, "large.md", strings.Repeat("## x\n", 120000))
+	c := openCatalog(t, root)
+	r := runView(t, c, query{Markdown: true})
+	if len(r.Docs) != 1 || r.Docs[0].HTML != "" || len(r.Docs[0].Chunks) == 0 {
+		t.Fatalf("%+v", r.Docs[0])
+	}
+	if len(r.Warnings) != 1 || !strings.Contains(r.Warnings[0], "表示上限") {
+		t.Fatal(r.Warnings)
+	}
+}
+
+func TestMarkdownAssetServing(t *testing.T) {
+	root := t.TempDir()
+	write(t, root, "docs/guide.md", "# Guide\n")
+	write(t, root, "docs/img/a image.png", "png")
+	write(t, root, "node_modules/secret.png", "secret")
+	c := openCatalog(t, root)
+	r := runView(t, c, query{Markdown: true})
+	host := "127.0.0.1:3001"
+	a := app{catalog: c, host: host}
+	path := "/assets/" + fmt.Sprint(r.Generation) + "/docs/img/a%20image.png"
+	req := httptest.NewRequest("GET", "http://"+host+path, nil)
+	w := httptest.NewRecorder()
+	a.handler().ServeHTTP(w, req)
+	if w.Code != 200 || w.Body.String() != "png" {
+		t.Fatal(w.Code, w.Body.String())
+	}
+	if !strings.Contains(w.Header().Get("Content-Security-Policy"), "script-src 'none'") || w.Header().Get("Cross-Origin-Resource-Policy") != "same-origin" {
+		t.Fatal(w.Header())
+	}
+	for _, path := range []string{
+		"/assets/99999/docs/img/a%20image.png",
+		"/assets/" + fmt.Sprint(r.Generation) + "/node_modules/secret.png",
+	} {
+		req = httptest.NewRequest("GET", "http://"+host+path, nil)
+		w = httptest.NewRecorder()
+		a.handler().ServeHTTP(w, req)
+		if w.Code != 404 {
+			t.Fatal(path, w.Code)
+		}
+	}
+}
+
 func TestSearch(t *testing.T) {
 	q := query{Grep: "設計."}
 	c := openCatalog(t, write(t, t.TempDir(), "x", "\t設計.設計.\r\n設計X"))
