@@ -45,6 +45,12 @@ Linux の一時リポジトリで `existing.md` をコミットし、`git worktr
 
 [Chromium 試験](../tests/browser.py) では PNG のシグネチャと 1 GiB のスパースファイルを使用した。目次と見出しにサイズが出て、画像・動画要素やバイナリの本文行が生成されないこと、パスのコピー、テキストだけの一括コピー、grep、次ファイルへの移動を確認した。ブラウザの総メモリ使用量は未計測。
 
+## Markdown の HTML 表示
+
+[変換試験](../markdown_test.go) で表、タスクリスト、脚注、外部リンク、相対画像、別 Markdown へのフラグメント付きリンク、raw HTML と `javascript:` URL の抑止、複数文書の見出し ID の分離を確認した。[表示試験](../folio_test.go) では grep 中の行表示への固定、4 MiB を超える HTML の原文行へのフォールバック、許可済み画像の `/assets` 配信、厳しい CSP、古い索引世代の 404 を確認した。
+
+[Chromium 試験](../tests/browser.py) では 2 件の Markdown を連続表示し、表と相対画像の描画、別 Markdown の見出しへの移動、行コピーの無効化、表示原文の一括コピー、エディタ操作、grep 入力中の原文行表示と grep 解除後の復帰を確認した。シンタックスハイライト、Mermaid、数式、raw HTML の描画、変換速度は未検証。
+
 ## 画像表示
 
 [サムネイル試験](../thumbnail_test.go) で拡張子が .bin の PNG、JPEG、GIF、破損データ、動画相当のバイト列、容量・画素数上限、除外パスを検査した。1,200 × 600 px の原本から 960 × 480 px の PNG が返った。
