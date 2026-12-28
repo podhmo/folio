@@ -105,6 +105,18 @@ def check(page, record, sample):
     expect(key_help).to_be_visible()
     page.set_viewport_size({"width": 1160, "height": 760})
     page.keyboard.press("Escape")
+    page.click("#pathHelp")
+    path_help = page.locator("#pathHelpDialog")
+    expect(path_help.locator("h4")).to_have_text(["実用例", "パターンの意味"])
+    expect(path_help).to_contain_text("skillhub-latest/aaa/references/scoping.md")
+    expect(path_help).to_contain_text("glob でも正規表現でもありません")
+    path_columns = "getComputedStyle(document.querySelector('.path-help-grid')).gridTemplateColumns.split(' ').length"
+    assert page.evaluate(path_columns) == 2
+    page.set_viewport_size({"width": 390, "height": 760})
+    assert page.evaluate(path_columns) == 1
+    expect(path_help).to_be_visible()
+    page.set_viewport_size({"width": 1160, "height": 760})
+    page.keyboard.press("Escape")
     expect(page.locator("#sortStatus")).to_be_empty()
     page.click("#forward")
     page.click("#forward")
