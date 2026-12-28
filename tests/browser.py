@@ -117,6 +117,14 @@ def check(page, record, sample):
     expect(path_help).to_be_visible()
     page.set_viewport_size({"width": 1160, "height": 760})
     page.keyboard.press("Escape")
+    page.set_viewport_size({"width": 390, "height": 760})
+    page.click("#pathHelp")
+    expect(path_help).to_be_visible()
+    assert page.evaluate("document.querySelector('#pathHelpDialog').scrollTop") == 0
+    assert page.evaluate("document.activeElement.id") == "pathHelpDialog"
+    page.keyboard.press("Escape")
+    expect(page.locator("#pathHelp")).to_be_focused()
+    page.set_viewport_size({"width": 1160, "height": 760})
     expect(page.locator("#sortStatus")).to_be_empty()
     page.click("#forward")
     page.click("#forward")

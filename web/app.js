@@ -46,9 +46,15 @@ function show(text, name = "注意") {
   document.querySelector("dialog").showModal();
 }
 $("close").onclick = () => document.querySelector("dialog").close();
-$("pathHelp").onclick = () => $("pathHelpDialog").showModal();
+function showHelp(id) {
+  const dialog = $(id);
+  dialog.showModal();
+  dialog.scrollTop = 0;
+  dialog.focus({ preventScroll: true });
+}
+$("pathHelp").onclick = () => showHelp("pathHelpDialog");
 $("closePathHelp").onclick = () => $("pathHelpDialog").close();
-$("help").onclick = () => $("keyHelp").showModal();
+$("help").onclick = () => showHelp("keyHelp");
 $("closeKeyHelp").onclick = () => $("keyHelp").close();
 
 let initial,

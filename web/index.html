@@ -197,7 +197,7 @@
       <button id="close">閉じる</button>
       <pre id="message"></pre>
     </dialog>
-    <dialog id="keyHelp" class="help-dialog" aria-labelledby="keyHelpTitle">
+    <dialog id="keyHelp" class="help-dialog" tabindex="-1" aria-labelledby="keyHelpTitle">
       <h3 id="keyHelpTitle">キーボード操作と検索方法</h3>
       <div class="help-columns">
         <div class="help-group">
@@ -245,7 +245,7 @@
         <button type="button" id="closeKeyHelp">閉じる</button>
       </div>
     </dialog>
-    <dialog id="pathHelpDialog" class="help-dialog" aria-labelledby="pathHelpTitle">
+    <dialog id="pathHelpDialog" class="help-dialog" tabindex="-1" aria-labelledby="pathHelpTitle">
       <h3 id="pathHelpTitle">パス条件の書き方</h3>
       <p class="help-lead">
         表示中のディレクトリからの相対パスを、大文字小文字を区別せずに絞り込みます。空白で区切った条件はすべて満たす必要があります。
