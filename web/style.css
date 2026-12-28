@@ -573,17 +573,17 @@ dialog {
   border: 1px solid var(--edge);
   border-radius: 8px;
 }
-#keyHelp {
+.help-dialog {
   width: min(760px, 85vw);
   max-height: 85vh;
   overflow: auto;
   padding: 22px 24px 16px;
   color: inherit;
 }
-#keyHelp::backdrop {
+.help-dialog::backdrop {
   background: #15264340;
 }
-#keyHelp h3 {
+.help-dialog h3 {
   margin: 0 0 16px;
 }
 .help-columns {
@@ -591,33 +591,43 @@ dialog {
   grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 18px;
 }
+.path-help-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1.1fr) minmax(0, 0.9fr);
+  gap: 20px;
+}
 @media (max-width: 700px) {
-  .help-columns {
+  .help-columns,
+  .path-help-grid {
     grid-template-columns: 1fr;
   }
 }
-.help-columns h4 {
+.help-dialog h4 {
   margin: 0 0 5px;
   color: #304264;
   font-size: 13px;
 }
-.help-columns table {
+.help-table {
   width: 100%;
   border-collapse: collapse;
 }
-.help-columns th,
-.help-columns td {
+.help-table th,
+.help-table td {
   padding: 4px 0;
   text-align: left;
   vertical-align: top;
   font-weight: 400;
 }
-.help-columns th {
+.help-table th {
   width: 1%;
   white-space: nowrap;
   padding-right: 8px;
 }
-#keyHelp kbd {
+.help-table thead th {
+  color: #304264;
+  font-weight: 600;
+}
+.help-dialog kbd {
   display: inline-block;
   padding: 1px 5px;
   border: 1px solid #c8d2df;
@@ -635,8 +645,39 @@ dialog {
 .help-notes li + li {
   margin-top: 3px;
 }
-#keyHelp .bar {
+.help-dialog .bar {
   margin-top: 12px;
+}
+.help-lead {
+  margin: -6px 0 14px;
+  padding: 0;
+  color: #566479;
+  line-height: 1.6;
+}
+.help-dialog .pattern {
+  padding: 1px 4px;
+  border-radius: 4px;
+  background: #f1f5f9;
+  font: 12px/1.5 var(--mono);
+  overflow-wrap: anywhere;
+}
+.help-list {
+  margin: 12px 0 0;
+  padding-left: 20px;
+  color: #566479;
+  line-height: 1.6;
+}
+.help-list li + li {
+  margin-top: 5px;
+}
+.help-warning {
+  margin-top: 16px;
+  padding: 10px 12px;
+  border-left: 3px solid #d79c25;
+  background: #fff8e8;
+  color: #66500f;
+  line-height: 1.6;
+  overflow-wrap: anywhere;
 }
 pre {
   white-space: pre-wrap;

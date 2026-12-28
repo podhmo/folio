@@ -197,12 +197,12 @@
       <button id="close">閉じる</button>
       <pre id="message"></pre>
     </dialog>
-    <dialog id="keyHelp" aria-labelledby="keyHelpTitle">
+    <dialog id="keyHelp" class="help-dialog" aria-labelledby="keyHelpTitle">
       <h3 id="keyHelpTitle">キーボード操作と検索方法</h3>
       <div class="help-columns">
         <div class="help-group">
           <h4>入力と検索</h4>
-          <table>
+          <table class="help-table">
             <tr><th><kbd>f</kbd></th><td>パス入力へ移動</td></tr>
             <tr><th><kbd>g</kbd></th><td>grep 入力へ移動</td></tr>
             <tr><th><kbd>/</kbd></th><td>ページ内検索</td></tr>
@@ -213,7 +213,7 @@
         </div>
         <div class="help-group">
           <h4>移動と表示</h4>
-          <table>
+          <table class="help-table">
             <tr><th><kbd>j</kbd> / <kbd>k</kbd></th><td>上下スクロール</td></tr>
             <tr><th><kbd>J</kbd> / <kbd>K</kbd></th><td>次・前のファイル</td></tr>
             <tr><th><kbd>n</kbd> / <kbd>N</kbd></th><td>次・前の一致</td></tr>
@@ -224,7 +224,7 @@
         </div>
         <div class="help-group">
           <h4>ファイル操作</h4>
-          <table>
+          <table class="help-table">
             <tr><th><kbd>y</kbd></th><td>位置をコピー</td></tr>
             <tr><th><kbd>e</kbd></th><td>エディタで開く</td></tr>
             <tr><th><kbd>o</kbd></th><td>OS で開く</td></tr>
@@ -243,6 +243,54 @@
       <div class="bar">
         <span class="grow"></span>
         <button type="button" id="closeKeyHelp">閉じる</button>
+      </div>
+    </dialog>
+    <dialog id="pathHelpDialog" class="help-dialog" aria-labelledby="pathHelpTitle">
+      <h3 id="pathHelpTitle">パス条件の書き方</h3>
+      <p class="help-lead">
+        表示中のディレクトリからの相対パスを、大文字小文字を区別せずに絞り込みます。空白で区切った条件はすべて満たす必要があります。
+      </p>
+      <div class="path-help-grid">
+        <div>
+          <h4>実用例</h4>
+          <table class="help-table">
+            <thead>
+              <tr><th>入力</th><th>表示対象</th></tr>
+            </thead>
+            <tbody>
+              <tr><td><span class="pattern">.go$</span></td><td>.go で終わるファイル</td></tr>
+              <tr><td><span class="pattern">^docs/</span></td><td>docs/ で始まるファイル</td></tr>
+              <tr><td><span class="pattern">^README.md$</span></td><td>README.md だけ</td></tr>
+              <tr><td><span class="pattern">!_test.go$</span></td><td>_test.go で終わるファイルを除く</td></tr>
+              <tr><td><span class="pattern">.go$ !_test.go$</span></td><td>Go ファイルからテストを除く</td></tr>
+              <tr><td><span class="pattern">^docs/ .md$</span></td><td>docs 以下の Markdown</td></tr>
+            </tbody>
+          </table>
+        </div>
+        <div>
+          <h4>パターンの意味</h4>
+          <table class="help-table">
+            <tbody>
+              <tr><td><span class="pattern">abc</span></td><td>a、b、c がこの順で現れる（連続しなくてもよい）</td></tr>
+              <tr><td><span class="pattern">^abc</span></td><td>abc で始まる</td></tr>
+              <tr><td><span class="pattern">abc$</span></td><td>abc で終わる</td></tr>
+              <tr><td><span class="pattern">^abc$</span></td><td>abc と完全一致</td></tr>
+              <tr><td><span class="pattern">!abc</span></td><td>abc に一致するものを除く</td></tr>
+            </tbody>
+          </table>
+          <ul class="help-list">
+            <li>glob でも正規表現でもありません。<span class="pattern">*</span>、<span class="pattern">?</span>、<span class="pattern">.</span> はその文字そのものです。</li>
+            <li>引用やエスケープ、スコア順はありません。</li>
+          </ul>
+        </div>
+      </div>
+      <div class="help-warning">
+        <strong>飛び飛び文字に注意:</strong>
+        <span class="pattern">SKILL.md</span> は <span class="pattern">skillhub-latest/aaa/references/scoping.md</span> にも一致します。<span class="pattern">skillhub</span> 内の <span class="pattern">skill</span> の後に、<span class="pattern">scoping.md</span> 内の <span class="pattern">.</span>、<span class="pattern">m</span>、<span class="pattern">d</span> がこの順で見つかるためです。<span class="pattern">SKILL.md</span> という名前で終わるものだけに限定するときは <span class="pattern">SKILL.md$</span> と書きます。
+      </div>
+      <div class="bar">
+        <span class="grow"></span>
+        <button type="button" id="closePathHelp">閉じる</button>
       </div>
     </dialog>
     <dialog id="explore" aria-labelledby="exploreTitle">
